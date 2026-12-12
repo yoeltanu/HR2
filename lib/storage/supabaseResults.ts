@@ -2,12 +2,10 @@
 // Google Sheets tetap jalan seperti biasa; ini hanya menambah salinan hasil ke tabel ERP.
 import type { AssessmentPayload, AssessmentRecord } from "@/types/assessment";
 import { normalizePhone, sameName } from "@/lib/utils/phone";
+import { resolveSupabaseConfig } from "@/lib/utils/recruitmentEnv";
 
 function cfg() {
-  return {
-    url: (process.env.SUPABASE_URL || "").trim().replace(/\/$/, ""),
-    key: (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim()
-  };
+  return resolveSupabaseConfig();
 }
 
 export function isSupabaseConfigured(): boolean {

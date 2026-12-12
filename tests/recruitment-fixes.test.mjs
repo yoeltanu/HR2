@@ -56,3 +56,16 @@ test("rate limit: blocks after 10 failures and unblocks after the window", () =>
   assert.equal(isBlocked(key, t0), true);
   assert.equal(isBlocked(key, t0 + 10 * 60 * 1000), false);
 });
+
+const { resolveSupabaseConfig } = await import("../lib/utils/recruitmentEnv.ts");
+
+test("resolveSupabaseConfig reads RECRUITMENT_SUPABASE_* (the names set in Vercel)", () => {
+  const c = resolveSupabaseConfig({ RECRUITMENT_SUPABASE_URL: " https://x.supabase.co/ ", RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY: "k" });
+  assert.deepEqual(c, { url: "https://x.supabase.co", key: "k" });
+});
+
+test("resolveSupabaseConfig prefers RECRUITMENT_* and still accepts legacy SUPABASE_*", () => {
+  assert.equal(resolveSupabaseConfig({ RECRUITMENT_SUPABASE_URL: "https://a", SUPABASE_URL: "https://b", SUPABASE_SERVICE_ROLE_KEY: "k" }).url, "https://a");
+  assert.deepEqual(resolveSupabaseConfig({ SUPABASE_URL: "https://b", SUPABASE_SERVICE_ROLE_KEY: "k" }), { url: "https://b", key: "k" });
+  assert.deepEqual(resolveSupabaseConfig({}), { url: "", key: "" });
+});
