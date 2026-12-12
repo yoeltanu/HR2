@@ -1,7 +1,7 @@
 // Server-only. Database rekrutmen (sama dengan ERP & form pendaftaran) lewat PostgREST + service-role key.
 // Google Sheets tetap jalan seperti biasa; ini hanya menambah salinan hasil ke tabel ERP.
 import type { AssessmentPayload, AssessmentRecord } from "@/types/assessment";
-import { normalizePhone, sameName } from "@/lib/utils/phone";
+import { normalizePhone, pickAssignmentByIdentity, sameName } from "@/lib/utils/phone";
 
 function cfg() {
   return {
@@ -83,6 +83,16 @@ export async function getHr2AssignmentContext(
   return { level, positionTitle: (pos?.[0]?.title as string) || "" };
 }
 
+async function findByActiveAssignment(fullName: string, whatsapp: string) {
+  const rows: (Hr2Assignment & { recruitment_candidates?: CandidateRow | null })[] = await rest(
+    `recruitment_test_assignments?select=id,candidate_id,status,deadline_at,config,recruitment_candidates(id,full_name,email,phone_number,address,position_id)&test_type=eq.hr2&${ACTIVE}&order=created_at.desc`
+  );
+  const hit = pickAssignmentByIdentity(rows, fullName, whatsapp);
+  if (!hit) return null;
+  const pos = await rest(`hiring_positions?select=title&id=eq.${hit.candidate.position_id}`);
+  return { candidate: hit.candidate, assignment: hit.assignment as Hr2Assignment, positionTitle: (pos?.[0]?.title as string) || "" };
+}
+
 /** Cocokkan nama + nomor WhatsApp dengan pelamar. Bila ada beberapa baris, pilih yang punya penugasan HR2 aktif. */
 export async function findHr2Candidate(fullName: string, whatsapp: string) {
   const phone = normalizePhone(whatsapp);
@@ -91,7 +101,7 @@ export async function findHr2Candidate(fullName: string, whatsapp: string) {
     `recruitment_candidates?select=id,full_name,email,phone_number,address,position_id&phone_number=in.(${phone},0${phone.slice(2)},620${phone.slice(2)})`
   );
   const matches = rows.filter((r) => r.full_name && sameName(r.full_name, fullName));
-  if (matches.length === 0) return null;
+  if (matches.length === 0) return findByActiveAssignment(fullName, whatsapp);
 
   const ids = matches.map((m) => m.id).join(",");
   const assignments: Hr2Assignment[] = await rest(

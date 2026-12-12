@@ -56,3 +56,23 @@ test("rate limit: blocks after 10 failures and unblocks after the window", () =>
   assert.equal(isBlocked(key, t0), true);
   assert.equal(isBlocked(key, t0 + 10 * 60 * 1000), false);
 });
+
+const { pickAssignmentByIdentity } = await import("../lib/utils/phone.ts");
+
+test("pickAssignmentByIdentity matches stored phones with punctuation and 08/628/+628 input", () => {
+  const rows = [
+    { id: "a1", recruitment_candidates: { full_name: "Budi  Santoso", phone_number: "+62 812-3456-7890" } },
+    { id: "a2", recruitment_candidates: { full_name: "Budi Santoso", phone_number: "6289999999999" } }
+  ];
+  for (const input of ["081234567890", "6281234567890", "+6281234567890", "0812-3456-7890"]) {
+    const hit = pickAssignmentByIdentity(rows, "budi santoso", input);
+    assert.equal(hit?.assignment.id, "a1", input);
+  }
+});
+
+test("pickAssignmentByIdentity never crosses candidates (wrong phone, wrong name, short number)", () => {
+  const rows = [{ id: "a1", recruitment_candidates: { full_name: "Budi", phone_number: "6281234567890" } }];
+  assert.equal(pickAssignmentByIdentity(rows, "Budi", "081234567891"), null);
+  assert.equal(pickAssignmentByIdentity(rows, "Andi", "081234567890"), null);
+  assert.equal(pickAssignmentByIdentity(rows, "Budi", "0812"), null);
+});
