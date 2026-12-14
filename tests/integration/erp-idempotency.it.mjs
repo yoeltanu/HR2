@@ -91,27 +91,55 @@ test("insert OK but status update failed: retry heals status, keeps same row", {
   assert.equal(await count(a.id), 1);
 });
 
-test("sheets claim: only one of many concurrent callers wins; release lets next retry win", { skip }, async () => {
+test("sheets claim: one winner among concurrent callers; only the token owner can finish", { skip }, async () => {
   const { a } = await seed();
   const { result } = await sb.saveHr2Result(payload(a), rec("R1"));
-  const wins = (await Promise.all(Array.from({ length: 8 }, () => sb.claimSheetsCopy(result)))).filter(Boolean);
-  assert.equal(wins.length, 1);
-  assert.equal(await sb.claimSheetsCopy(result), false, "klaim aktif tidak bisa diambil lagi");
-  await sb.finishSheetsCopy(result, false); // Sheets gagal -> lepas klaim
-  assert.equal(await sb.claimSheetsCopy(result), true);
-  await sb.finishSheetsCopy(result, true); // sukses
-  assert.equal(await sb.claimSheetsCopy(result), false, "sudah synced: tidak ada penulisan Sheets ulang");
-  const [row] = await api(`recruitment_test_results?id=eq.${result.id}`);
+  const toks = (await Promise.all(Array.from({ length: 8 }, () => sb.claimSheetsCopy(result)))).filter(Boolean);
+  assert.equal(toks.length, 1);
+  assert.equal(await sb.claimSheetsCopy(result), null, "klaim aktif tidak bisa diambil lagi");
+  await sb.finishSheetsCopy(result, "token-palsu", true); // bukan pemilik: tidak berefek
+  let [row] = await api(`recruitment_test_results?id=eq.${result.id}`);
+  assert.equal(row.details.sheets_state, "claimed");
+  await sb.finishSheetsCopy(result, toks[0], false); // pemilik melepas (Sheets gagal)
+  const t2 = await sb.claimSheetsCopy(result);
+  assert.ok(t2);
+  await sb.finishSheetsCopy(result, t2, true);
+  assert.equal(await sb.claimSheetsCopy(result), null, "sudah synced: tidak ada penulisan Sheets ulang");
+  [row] = await api(`recruitment_test_results?id=eq.${result.id}`);
   assert.equal(row.details.sheets_state, "synced");
+  assert.equal(row.details.sheets_claim_token, undefined);
   assert.equal(row.details.combined.score, 70, "isi hasil tidak berubah oleh penanda Sheets");
 });
 
-test("stale claim (>2 min, e.g. crashed request) can be taken over", { skip }, async () => {
+test("expired claim: takeover works and the OLD owner can no longer finish/release/overwrite", { skip }, async () => {
   const { a } = await seed();
   const { result } = await sb.saveHr2Result(payload(a), rec("R1"));
+  const oldTok = await sb.claimSheetsCopy(result);
+  assert.ok(oldTok);
+  const [cur] = await api(`recruitment_test_results?id=eq.${result.id}`);
   const old = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  await api(`recruitment_test_results?id=eq.${result.id}`, { method: "PATCH", body: JSON.stringify({ details: { ...result.details, sheets_state: "claimed", sheets_claimed_at: old } }) });
-  assert.equal(await sb.claimSheetsCopy(result), true);
+  await api(`recruitment_test_results?id=eq.${result.id}`, { method: "PATCH", body: JSON.stringify({ details: { ...cur.details, sheets_claimed_at: old } }) });
+  const newTok = await sb.claimSheetsCopy(result);
+  assert.ok(newTok && newTok !== oldTok);
+  await sb.finishSheetsCopy(result, oldTok, true);  // pemilik lama: ditolak
+  await sb.finishSheetsCopy(result, oldTok, false); // pemilik lama melepas: ditolak
+  let [row] = await api(`recruitment_test_results?id=eq.${result.id}`);
+  assert.equal(row.details.sheets_state, "claimed");
+  assert.equal(row.details.sheets_claim_token, newTok);
+  await sb.finishSheetsCopy(result, newTok, true);
+  [row] = await api(`recruitment_test_results?id=eq.${result.id}`);
+  assert.equal(row.details.sheets_state, "synced");
+});
+
+test("historical result (no sheets marker) is never claimable, so never re-sent to Sheets", { skip }, async () => {
+  const { a } = await seed("submitted");
+  const [hist] = await api("recruitment_test_results", { method: "POST", body: JSON.stringify({ assignment_id: a.id, candidate_id: a.candidate_id, test_type: "hr2", source_ref: "OLD", details: { combined: { score: 1 } } }) });
+  const r = await sb.saveHr2Result(payload(a), rec("NEW")); // replay submit untuk penugasan historis
+  assert.equal(r.already, true);
+  assert.equal(r.result.source_ref, "OLD");
+  assert.equal(await sb.claimSheetsCopy(r.result), null);
+  const [row] = await api(`recruitment_test_results?id=eq.${hist.id}`);
+  assert.deepEqual(row.details, { combined: { score: 1 } }, "baris historis tidak diubah sama sekali");
 });
 
 test.after(() => server?.close());

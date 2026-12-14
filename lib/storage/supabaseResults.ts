@@ -183,6 +183,7 @@ export async function saveHr2Result(payload: AssessmentPayload, record: Assessme
           details: {
             level: payload.candidate.assessmentLevel,
             record_created_at: record.created_at,
+            sheets_state: "pending", // hanya hasil dari alur ini yang boleh disalin ke Sheets; hasil historis tidak punya penanda
             combined: record.combined,
             disc: record.disc,
             iq: record.iq,
@@ -217,12 +218,12 @@ export async function saveHr2Result(payload: AssessmentPayload, record: Assessme
  * Hanya satu pemanggil yang menang; klaim yang menggantung > 2 menit boleh diambil alih.
  * Penanda disimpan di details.sheets_state (tanpa migrasi, hanya pada baris hasil milik alur ini).
  */
-export async function claimSheetsCopy(result: StoredHr2Result): Promise<boolean> {
+export async function claimSheetsCopy(result: StoredHr2Result): Promise<string | null> {
   const now = new Date();
   const stale = new Date(now.getTime() - SHEETS_CLAIM_TTL_MS).toISOString();
   const token = crypto.randomUUID();
   await rest(
-    `recruitment_test_results?id=eq.${result.id}&or=(details->>sheets_state.is.null,and(details->>sheets_state.eq.claimed,details->>sheets_claimed_at.lt.${stale}))`,
+    `recruitment_test_results?id=eq.${result.id}&or=(details->>sheets_state.eq.pending,and(details->>sheets_state.eq.claimed,details->>sheets_claimed_at.lt.${stale}))`,
     {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
@@ -233,21 +234,32 @@ export async function claimSheetsCopy(result: StoredHr2Result): Promise<boolean>
   );
   // PATCH yang kalah mengubah 0 baris; hanya pemenang yang token-nya tersimpan.
   const [row] = await rest(`recruitment_test_results?select=details&id=eq.${result.id}`);
-  return row?.details?.sheets_claim_token === token;
+  return row?.details?.sheets_claim_token === token ? token : null;
 }
 
-/** state: "synced" setelah Sheets berhasil; null melepas klaim agar percobaan berikutnya mengulang. */
-export async function finishSheetsCopy(result: StoredHr2Result, synced: boolean) {
-  const details = { ...result.details };
+/**
+ * Selesaikan/lepas klaim. HANYA pemilik token klaim yang masih tersimpan yang berhasil (filter di DB):
+ * klaim yang sudah diambil alih (kedaluwarsa) tidak bisa ditimpa oleh pemilik lamanya.
+ * synced=true → "synced"; synced=false → klaim dilepas agar retry berikutnya mengulang.
+ */
+export async function finishSheetsCopy(result: StoredHr2Result, token: string, synced: boolean) {
+  const [row] = await rest(`recruitment_test_results?select=details&id=eq.${result.id}`);
+  if (row?.details?.sheets_claim_token !== token) return; // bukan pemilik klaim lagi
+  const details = { ...row.details };
   delete details.sheets_claimed_at;
   delete details.sheets_claim_token;
   if (synced) {
     details.sheets_state = "synced";
     details.sheets_synced_at = new Date().toISOString();
   } else {
-    delete details.sheets_state;
+    details.sheets_state = "pending";
   }
-  await rest(`recruitment_test_results?id=eq.${result.id}`, { method: "PATCH", body: JSON.stringify({ details }) });
+  // Kondisi token di UPDATE yang sama menutup celah antara baca dan tulis.
+  await rest(`recruitment_test_results?id=eq.${result.id}&details->>sheets_claim_token=eq.${token}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ details })
+  });
 }
 
 /** Susun ulang record dari hasil TERSIMPAN (retry tidak membuat rekaman baru; source_ref tetap sama). */

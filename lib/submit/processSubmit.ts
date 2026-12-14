@@ -11,8 +11,8 @@ export type SubmitDeps = {
   getContext: (assignmentId: string) => Promise<{ level: number; positionTitle?: string | null }>;
   saveToErp: (payload: AssessmentPayload, record: AssessmentRecord) => Promise<{ already: boolean; result: StoredResult }>;
   recordFromStored: (result: StoredResult, candidate: AssessmentPayload["candidate"]) => AssessmentRecord;
-  claimSheets: (result: StoredResult) => Promise<boolean>;
-  finishSheets: (result: StoredResult, synced: boolean) => Promise<void>;
+  claimSheets: (result: StoredResult) => Promise<string | null>;
+  finishSheets: (result: StoredResult, token: string, synced: boolean) => Promise<void>;
   buildRecord: (payload: AssessmentPayload) => AssessmentRecord;
   isSheetsConfigured: () => boolean;
   saveToSheets: (record: AssessmentRecord) => Promise<unknown>;
@@ -71,17 +71,18 @@ export async function processSubmit(payload: AssessmentPayload, deps: SubmitDeps
   let googleSheets: "saved" | "already_synced_or_in_progress" | "not_configured" | "failed" = "not_configured";
   if (deps.isSheetsConfigured()) {
     try {
-      if (await deps.claimSheets(result)) {
+      const token = await deps.claimSheets(result);
+      if (token) {
         try {
           await deps.saveToSheets(record);
         } catch (error) {
           googleSheets = "failed";
           console.error("[submit] sheets (hasil sudah tersimpan di ERP)", error instanceof Error ? error.message : error);
-          await deps.finishSheets(result, false);
+          await deps.finishSheets(result, token, false);
         }
         if (googleSheets !== "failed") {
           googleSheets = "saved";
-          await deps.finishSheets(result, true);
+          await deps.finishSheets(result, token, true);
         }
       } else {
         googleSheets = "already_synced_or_in_progress";
