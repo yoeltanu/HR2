@@ -6,9 +6,13 @@ import type { CandidateInfo } from "@/types/candidate";
 import {
   clearAssessmentDraft,
   getCandidateDraft,
-  saveCandidateDraft
+  getJson,
+  saveCandidateDraft,
+  saveJson,
+  storageKeys
 } from "@/lib/storage/localStorageDemo";
 import { getActiveLevels, getActivePositions } from "@/lib/storage/adminConfig";
+import { decideLegacyDraft } from "@/lib/storage/legacyDraft";
 import { validateCandidateInfo } from "@/lib/utils/validation";
 
 const initialForm: CandidateInfo = {
@@ -97,6 +101,22 @@ export default function CandidateForm() {
         return setLoginError("Sistem HR sedang tidak dapat dihubungi. Silakan coba lagi nanti atau hubungi HR.");
       }
       if (!res.ok || !data.success) return setLoginError(data.message || "Login gagal.");
+      // Draft lama tanpa penugasan ERP: pindahkan pengerjaan (bukan hapus) bila level sama; bila beda, jangan ubah apa pun.
+      const decision = decideLegacyDraft(getCandidateDraft(), {
+        fullName: data.candidate.fullName,
+        whatsapp: data.candidate.whatsapp,
+        level: data.level,
+        assignmentId: data.assignmentId
+      });
+      if (decision.action === "level_conflict") {
+        return setLoginError(
+          `Ada pengerjaan sebelumnya untuk Level ${decision.draftLevel}, sedangkan penugasan Anda Level ${data.level}. Jawaban Anda tidak diubah. Silakan hubungi HR.`
+        );
+      }
+      if (decision.action === "migrate") {
+        const started = getJson<{ at?: string; owner?: string } | null>(storageKeys.IQ_STARTED_KEY, null);
+        if (started) saveJson(storageKeys.IQ_STARTED_KEY, { ...started, owner: decision.owner });
+      }
       setForm((current) => ({
         ...current,
         ...data.candidate,

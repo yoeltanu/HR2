@@ -3,10 +3,16 @@ import type { AssessmentPayload, AssessmentRecord } from "@/types/assessment";
 export const RETRY_MESSAGE =
   "Hasil belum tersimpan karena gangguan koneksi. Jawaban Anda tetap aman di perangkat ini. Klik Submit Final sekali lagi.";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type StoredResult = { id: string; source_ref: string | null; created_at: string; details: Record<string, any> };
+
 export type SubmitDeps = {
   isErpConfigured: () => boolean;
   getContext: (assignmentId: string) => Promise<{ level: number; positionTitle?: string | null }>;
-  saveToErp: (payload: AssessmentPayload, record: AssessmentRecord) => Promise<{ already?: boolean }>;
+  saveToErp: (payload: AssessmentPayload, record: AssessmentRecord) => Promise<{ already: boolean; result: StoredResult }>;
+  recordFromStored: (result: StoredResult, candidate: AssessmentPayload["candidate"]) => AssessmentRecord;
+  claimSheets: (result: StoredResult) => Promise<boolean>;
+  finishSheets: (result: StoredResult, synced: boolean) => Promise<void>;
   buildRecord: (payload: AssessmentPayload) => AssessmentRecord;
   isSheetsConfigured: () => boolean;
   saveToSheets: (record: AssessmentRecord) => Promise<unknown>;
@@ -43,11 +49,12 @@ export async function processSubmit(payload: AssessmentPayload, deps: SubmitDeps
     return { status: 503, body: { success: false, message: RETRY_MESSAGE } };
   }
 
-  const record = deps.buildRecord(payload);
+  const built = deps.buildRecord(payload);
 
   let already = false;
+  let result: StoredResult;
   try {
-    already = Boolean((await deps.saveToErp(payload, record)).already);
+    ({ already, result } = await deps.saveToErp(payload, built));
   } catch (error) {
     if (deps.isPermanent(error)) {
       return { status: 403, body: { success: false, message: error instanceof Error ? error.message : "Hasil ditolak oleh sistem HR. Hubungi HR." } };
@@ -56,16 +63,32 @@ export async function processSubmit(payload: AssessmentPayload, deps: SubmitDeps
     return { status: 503, body: { success: false, message: RETRY_MESSAGE } };
   }
 
-  // Hasil sudah aman di ERP. Salinan Sheets hanya untuk submit pertama; kegagalannya tidak membatalkan hasil.
-  let googleSheets: "saved" | "skipped_already_submitted" | "not_configured" | "failed" = "not_configured";
-  if (already) googleSheets = "skipped_already_submitted";
-  else if (deps.isSheetsConfigured()) {
+  // Semua langkah berikutnya memakai hasil yang TERSIMPAN (bukan rekaman baru), jadi retry identik.
+  const record = deps.recordFromStored(result, payload.candidate);
+
+  // Hasil sudah aman di ERP. Salinan Sheets: hanya pemenang klaim yang menulis; kegagalan tidak membatalkan hasil
+  // dan akan dicoba lagi pada submit ulang (rekonsiliasi) tanpa menggandakan baris.
+  let googleSheets: "saved" | "already_synced_or_in_progress" | "not_configured" | "failed" = "not_configured";
+  if (deps.isSheetsConfigured()) {
     try {
-      await deps.saveToSheets(record);
-      googleSheets = "saved";
+      if (await deps.claimSheets(result)) {
+        try {
+          await deps.saveToSheets(record);
+        } catch (error) {
+          googleSheets = "failed";
+          console.error("[submit] sheets (hasil sudah tersimpan di ERP)", error instanceof Error ? error.message : error);
+          await deps.finishSheets(result, false);
+        }
+        if (googleSheets !== "failed") {
+          googleSheets = "saved";
+          await deps.finishSheets(result, true);
+        }
+      } else {
+        googleSheets = "already_synced_or_in_progress";
+      }
     } catch (error) {
-      googleSheets = "failed";
-      console.error("[submit] sheets (hasil sudah tersimpan di ERP)", error instanceof Error ? error.message : error);
+      if (googleSheets !== "saved") googleSheets = "failed";
+      console.error("[submit] sheets bookkeeping", error instanceof Error ? error.message : error);
     }
   }
 

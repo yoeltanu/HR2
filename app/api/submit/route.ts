@@ -6,7 +6,10 @@ import {
   PermanentSyncError,
   getHr2AssignmentContext,
   isSupabaseConfigured,
-  saveHr2Result
+  saveHr2Result,
+  recordFromStored,
+  claimSheetsCopy,
+  finishSheetsCopy
 } from "@/lib/storage/supabaseResults";
 import { isGoogleSheetsConfigured, submitToGoogleSheets } from "@/lib/storage/googleSheets";
 import { processSubmit } from "@/lib/submit/processSubmit";
@@ -28,6 +31,9 @@ export async function POST(request: Request) {
       isErpConfigured: isSupabaseConfigured,
       getContext: getHr2AssignmentContext,
       saveToErp: saveHr2Result,
+      recordFromStored,
+      claimSheets: claimSheetsCopy,
+      finishSheets: finishSheetsCopy,
       buildRecord: buildAssessmentRecord,
       isSheetsConfigured: isGoogleSheetsConfigured,
       saveToSheets: submitToGoogleSheets,

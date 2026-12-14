@@ -113,6 +113,30 @@ export async function markAssignmentStarted(assignment: Hr2Assignment) {
  * Simpan hasil HR2 ke tabel ERP. Idempoten: penugasan yang sudah punya hasil dianggap berhasil.
  * Identitas di payload dicek ulang terhadap pelamar milik penugasan, karena klien tidak boleh dipercaya.
  */
+export interface StoredHr2Result {
+  id: string;
+  source_ref: string | null;
+  created_at: string;
+  details: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+const RESULT_COLS = "id,source_ref,created_at,details";
+const SHEETS_CLAIM_TTL_MS = 2 * 60 * 1000;
+
+async function readResult(assignmentId: string): Promise<StoredHr2Result | null> {
+  const [row] = await rest(`recruitment_test_results?select=${RESULT_COLS}&assignment_id=eq.${assignmentId}`);
+  return row ?? null;
+}
+
+/**
+ * Simpan hasil HR2 ke ERP secara idempoten. Selalu mengembalikan baris hasil yang TERSIMPAN
+ * (`result`); `already` = hasil sudah ada sebelum panggilan ini (submit ulang / kalah balapan).
+ * - Identitas kandidat selalu diverifikasi, juga untuk penugasan yang sudah submitted.
+ * - Status submitted tanpa baris hasil = data tidak konsisten → error permanen (tidak pernah "sukses").
+ * - Konflik unique (submit bersamaan) → baca baris pemenang, bukan dianggap submit pertama.
+ * - Insert berhasil tetapi update status gagal → error sementara; percobaan ulang memakai baris yang sama
+ *   dan melengkapi update status.
+ */
 export async function saveHr2Result(payload: AssessmentPayload, record: AssessmentRecord) {
   const assignmentId = payload.candidate.assignmentId;
   if (!assignmentId || !ASSIGNMENT_ID_RE.test(assignmentId)) throw new PermanentSyncError("Penugasan tes tidak valid.");
@@ -121,8 +145,9 @@ export async function saveHr2Result(payload: AssessmentPayload, record: Assessme
     `recruitment_test_assignments?select=id,candidate_id,test_type,status&id=eq.${assignmentId}`
   );
   if (!a || a.test_type !== "hr2") throw new PermanentSyncError("Penugasan tes tidak ditemukan.");
-  if (a.status === "submitted") return { already: true };
-  if (a.status !== "assigned" && a.status !== "started") throw new PermanentSyncError("Penugasan tes sudah tidak aktif.");
+  if (a.status !== "assigned" && a.status !== "started" && a.status !== "submitted") {
+    throw new PermanentSyncError("Penugasan tes sudah tidak aktif.");
+  }
 
   const [cand] = await rest(`recruitment_candidates?select=full_name,phone_number&id=eq.${a.candidate_id}`);
   if (
@@ -134,37 +159,110 @@ export async function saveHr2Result(payload: AssessmentPayload, record: Assessme
     throw new PermanentSyncError("Identitas tidak cocok dengan penugasan tes.");
   }
 
-  try {
-    await rest("recruitment_test_results", {
-      method: "POST",
+  let result = await readResult(a.id);
+  let already = Boolean(result);
+
+  if (!result && a.status === "submitted") {
+    throw new PermanentSyncError("Penugasan tercatat selesai tetapi hasil tidak ditemukan. Hubungi HR.");
+  }
+
+  if (!result) {
+    try {
+      const [row] = await rest("recruitment_test_results", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          assignment_id: a.id,
+          candidate_id: a.candidate_id,
+          test_type: "hr2",
+          score: record.combined.score,
+          max_score: 100,
+          started_at: payload.discMeta.startedAt,
+          finished_at: payload.iqMeta.finishedAt,
+          source_ref: record.candidate_id,
+          details: {
+            level: payload.candidate.assessmentLevel,
+            record_created_at: record.created_at,
+            combined: record.combined,
+            disc: record.disc,
+            iq: record.iq,
+            redFlags: record.redFlags,
+            summary: record.summary,
+            discAnswers: record.discAnswers,
+            iqAnswers: record.iqAnswers
+          }
+        })
+      });
+      result = row;
+    } catch (err) {
+      if ((err as { code?: string }).code !== "23505") throw err;
+      // Submit bersamaan: baris pemenang sudah ada; ini BUKAN submit pertama.
+      result = await readResult(a.id);
+      already = true;
+      if (!result) throw err;
+    }
+  }
+
+  if (a.status !== "submitted") {
+    await rest(`recruitment_test_assignments?id=eq.${a.id}&status=in.(assigned,started)`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "submitted", submitted_at: new Date().toISOString() })
+    });
+  }
+  return { already, result: result as StoredHr2Result };
+}
+
+/**
+ * Klaim hak menulis salinan Google Sheets untuk satu hasil (compare-and-set atomik di PostgREST).
+ * Hanya satu pemanggil yang menang; klaim yang menggantung > 2 menit boleh diambil alih.
+ * Penanda disimpan di details.sheets_state (tanpa migrasi, hanya pada baris hasil milik alur ini).
+ */
+export async function claimSheetsCopy(result: StoredHr2Result): Promise<boolean> {
+  const now = new Date();
+  const stale = new Date(now.getTime() - SHEETS_CLAIM_TTL_MS).toISOString();
+  const token = crypto.randomUUID();
+  await rest(
+    `recruitment_test_results?id=eq.${result.id}&or=(details->>sheets_state.is.null,and(details->>sheets_state.eq.claimed,details->>sheets_claimed_at.lt.${stale}))`,
+    {
+      method: "PATCH",
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
-        assignment_id: a.id,
-        candidate_id: a.candidate_id,
-        test_type: "hr2",
-        score: record.combined.score,
-        max_score: 100,
-        started_at: payload.discMeta.startedAt,
-        finished_at: payload.iqMeta.finishedAt,
-        source_ref: record.candidate_id,
-        details: {
-          level: payload.candidate.assessmentLevel,
-          combined: record.combined,
-          disc: record.disc,
-          iq: record.iq,
-          redFlags: record.redFlags,
-          summary: record.summary,
-          discAnswers: record.discAnswers,
-          iqAnswers: record.iqAnswers
-        }
+        details: { ...result.details, sheets_state: "claimed", sheets_claimed_at: now.toISOString(), sheets_claim_token: token }
       })
-    });
-  } catch (err) {
-    if ((err as { code?: string }).code !== "23505") throw err; // sudah ada hasil untuk penugasan ini
+    }
+  );
+  // PATCH yang kalah mengubah 0 baris; hanya pemenang yang token-nya tersimpan.
+  const [row] = await rest(`recruitment_test_results?select=details&id=eq.${result.id}`);
+  return row?.details?.sheets_claim_token === token;
+}
+
+/** state: "synced" setelah Sheets berhasil; null melepas klaim agar percobaan berikutnya mengulang. */
+export async function finishSheetsCopy(result: StoredHr2Result, synced: boolean) {
+  const details = { ...result.details };
+  delete details.sheets_claimed_at;
+  delete details.sheets_claim_token;
+  if (synced) {
+    details.sheets_state = "synced";
+    details.sheets_synced_at = new Date().toISOString();
+  } else {
+    delete details.sheets_state;
   }
-  await rest(`recruitment_test_assignments?id=eq.${a.id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ status: "submitted", submitted_at: new Date().toISOString() })
-  });
-  return { already: false };
+  await rest(`recruitment_test_results?id=eq.${result.id}`, { method: "PATCH", body: JSON.stringify({ details }) });
+}
+
+/** Susun ulang record dari hasil TERSIMPAN (retry tidak membuat rekaman baru; source_ref tetap sama). */
+export function recordFromStored(result: StoredHr2Result, candidate: AssessmentRecord["candidate"]): AssessmentRecord {
+  const d = result.details;
+  return {
+    candidate_id: result.source_ref || result.id,
+    created_at: d.record_created_at || result.created_at,
+    candidate,
+    disc: d.disc,
+    iq: d.iq,
+    combined: d.combined,
+    discAnswers: d.discAnswers,
+    iqAnswers: d.iqAnswers,
+    redFlags: d.redFlags,
+    summary: d.summary
+  } as AssessmentRecord;
 }
