@@ -1,0 +1,73 @@
+import type { AssessmentPayload, AssessmentRecord } from "@/types/assessment";
+
+export const RETRY_MESSAGE =
+  "Hasil belum tersimpan karena gangguan koneksi. Jawaban Anda tetap aman di perangkat ini. Klik Submit Final sekali lagi.";
+
+export type SubmitDeps = {
+  isErpConfigured: () => boolean;
+  getContext: (assignmentId: string) => Promise<{ level: number; positionTitle?: string | null }>;
+  saveToErp: (payload: AssessmentPayload, record: AssessmentRecord) => Promise<{ already?: boolean }>;
+  buildRecord: (payload: AssessmentPayload) => AssessmentRecord;
+  isSheetsConfigured: () => boolean;
+  saveToSheets: (record: AssessmentRecord) => Promise<unknown>;
+  isPermanent: (error: unknown) => boolean;
+};
+
+export type SubmitOutcome = { status: number; body: Record<string, unknown> };
+
+/**
+ * Alur submit: ERP adalah sumber kebenaran. Tanpa penugasan ERP yang valid tidak ada hasil yang diterima.
+ * Urutan: validasi penugasan -> simpan ke ERP (idempoten) -> salin ke Google Sheets (hanya sekali,
+ * dilewati bila penugasan sudah pernah tersubmit sehingga percobaan ulang tidak menggandakan baris).
+ */
+export async function processSubmit(payload: AssessmentPayload, deps: SubmitDeps): Promise<SubmitOutcome> {
+  const assignmentId = payload.candidate.assignmentId;
+  if (!assignmentId) {
+    return { status: 400, body: { success: false, message: "Penugasan tes tidak ditemukan. Silakan login ulang atau hubungi HR." } };
+  }
+  if (!deps.isErpConfigured()) {
+    return { status: 503, body: { success: false, message: "Koneksi ke sistem HR belum tersedia. Jawaban Anda tetap aman, coba lagi nanti." } };
+  }
+
+  try {
+    const context = await deps.getContext(assignmentId);
+    if (Number(payload.candidate.assessmentLevel) !== context.level) {
+      return { status: 403, body: { success: false, message: "Level tes tidak sesuai penugasan. Hubungi HR." } };
+    }
+    if (context.positionTitle) payload.candidate.positionApplied = context.positionTitle;
+  } catch (error) {
+    if (deps.isPermanent(error)) {
+      return { status: 403, body: { success: false, message: "Penugasan tes tidak valid atau sudah tidak aktif. Hubungi HR." } };
+    }
+    console.error("[submit] assignment", error instanceof Error ? error.message : error);
+    return { status: 503, body: { success: false, message: RETRY_MESSAGE } };
+  }
+
+  const record = deps.buildRecord(payload);
+
+  let already = false;
+  try {
+    already = Boolean((await deps.saveToErp(payload, record)).already);
+  } catch (error) {
+    if (deps.isPermanent(error)) {
+      return { status: 403, body: { success: false, message: error instanceof Error ? error.message : "Hasil ditolak oleh sistem HR. Hubungi HR." } };
+    }
+    console.error("[submit] erp", error instanceof Error ? error.message : error);
+    return { status: 503, body: { success: false, message: RETRY_MESSAGE } };
+  }
+
+  // Hasil sudah aman di ERP. Salinan Sheets hanya untuk submit pertama; kegagalannya tidak membatalkan hasil.
+  let googleSheets: "saved" | "skipped_already_submitted" | "not_configured" | "failed" = "not_configured";
+  if (already) googleSheets = "skipped_already_submitted";
+  else if (deps.isSheetsConfigured()) {
+    try {
+      await deps.saveToSheets(record);
+      googleSheets = "saved";
+    } catch (error) {
+      googleSheets = "failed";
+      console.error("[submit] sheets (hasil sudah tersimpan di ERP)", error instanceof Error ? error.message : error);
+    }
+  }
+
+  return { status: 200, body: { success: true, erp: { saved: true, already }, googleSheets, record } };
+}

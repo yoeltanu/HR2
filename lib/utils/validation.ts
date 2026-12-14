@@ -60,7 +60,7 @@ export function validateAssessmentPayload(payload: AssessmentPayload): string[] 
   }
 
   const assignmentId = payload.candidate.assignmentId;
-  if (assignmentId && !UUID_RE.test(String(assignmentId))) {
+  if (!assignmentId || !UUID_RE.test(String(assignmentId))) {
     errors.push("Penugasan tes tidak valid.");
   }
 

@@ -32,11 +32,10 @@ export default function CandidateForm() {
   const [customPosition, setCustomPosition] = useState("");
   const [positions, setPositions] = useState(getActivePositions());
   const [levels, setLevels] = useState(getActiveLevels());
-  // Login nama + WhatsApp (data pelamar dari ERP). `offline` = database rekrutmen belum dikonfigurasi → form manual lama.
+  // Login nama + WhatsApp (data pelamar dari ERP). Tidak ada form manual: tanpa penugasan ERP kandidat tidak bisa mulai.
   const [login, setLogin] = useState({ fullName: "", whatsapp: "" });
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
-  const [offline, setOffline] = useState(false);
   const verified = Boolean(form.assignmentId);
 
   const positionLabels = useMemo(
@@ -94,7 +93,9 @@ export default function CandidateForm() {
         body: JSON.stringify(login)
       });
       const data = await res.json();
-      if (data.configured === false) return setOffline(true);
+      if (data.configured === false) {
+        return setLoginError("Sistem HR sedang tidak dapat dihubungi. Silakan coba lagi nanti atau hubungi HR.");
+      }
       if (!res.ok || !data.success) return setLoginError(data.message || "Login gagal.");
       setForm((current) => ({
         ...current,
@@ -129,7 +130,7 @@ export default function CandidateForm() {
     router.push("/test/instructions");
   }
 
-  if (!verified && !offline) {
+  if (!verified) {
     return (
       <form onSubmit={signIn} className="mx-auto max-w-md rounded-3xl bg-white p-6 shadow-premium md:p-8">
         <p className="text-sm font-semibold text-cyan-700">Login Kandidat</p>
