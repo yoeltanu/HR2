@@ -13,6 +13,7 @@ function validPayload(overrides = {}) {
       whatsapp: "081234567890",
       email: "",
       positionApplied: "Accounting Staff",
+      assignmentId: "11111111-1111-4111-8111-111111111111",
       assessmentLevel: 1,
       consent: true
     },

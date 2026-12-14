@@ -6,14 +6,13 @@ import {
   PermanentSyncError,
   getHr2AssignmentContext,
   isSupabaseConfigured,
-  saveHr2Result
+  saveHr2Result,
+  recordFromStored,
+  claimSheetsCopy,
+  finishSheetsCopy
 } from "@/lib/storage/supabaseResults";
-import {
-  isGoogleSheetsConfigured,
-  submitToGoogleSheets
-} from "@/lib/storage/googleSheets";
-
-const RETRY_MESSAGE = "Hasil belum tersimpan karena gangguan koneksi. Klik Submit Final sekali lagi.";
+import { isGoogleSheetsConfigured, submitToGoogleSheets } from "@/lib/storage/googleSheets";
+import { processSubmit } from "@/lib/submit/processSubmit";
 
 export async function POST(request: Request) {
   try {
@@ -24,105 +23,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: "Format data tidak valid." }, { status: 400 });
     }
     const errors = validateAssessmentPayload(payload);
-
     if (errors.length > 0) {
-      return NextResponse.json(
-        {
-          success: false,
-          errors,
-          message: errors.join(" ")
-        },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, errors, message: errors.join(" ") }, { status: 400 });
     }
 
-    // Level dan posisi diambil dari penugasan, bukan dari klien.
-    const linked = isSupabaseConfigured() && Boolean(payload.candidate.assignmentId);
-    if (linked) {
-      try {
-        const context = await getHr2AssignmentContext(payload.candidate.assignmentId as string);
-        if (Number(payload.candidate.assessmentLevel) !== context.level) {
-          return NextResponse.json(
-            { success: false, message: "Level tes tidak sesuai penugasan. Hubungi HR." },
-            { status: 403 }
-          );
-        }
-        if (context.positionTitle) payload.candidate.positionApplied = context.positionTitle;
-      } catch (error) {
-        if (!(error instanceof PermanentSyncError)) {
-          console.error("[api/submit] assignment", error instanceof Error ? error.message : error);
-          return NextResponse.json({ success: false, message: RETRY_MESSAGE }, { status: 503 });
-        }
-      }
-    }
-
-    const record = buildAssessmentRecord(payload);
-
-    // Salinan hasil ke database ERP (idempoten). Gagal permanen tidak membatalkan Google Sheets;
-    // gangguan sementara dihentikan dulu agar percobaan ulang tidak menduplikasi baris Sheets.
-    let supabase: { success: boolean; message?: string } | undefined;
-    if (linked) {
-      try {
-        await saveHr2Result(payload, record);
-        supabase = { success: true };
-      } catch (error) {
-        if (!(error instanceof PermanentSyncError)) {
-          console.error("[api/submit] supabase", error instanceof Error ? error.message : error);
-          return NextResponse.json({ success: false, message: RETRY_MESSAGE }, { status: 503 });
-        }
-        console.error("[api/submit] supabase", error.message);
-        supabase = { success: false, message: error.message };
-      }
-    }
-
-    if (!isGoogleSheetsConfigured()) {
-      return NextResponse.json({
-        success: true,
-        demo: true,
-        message:
-          "Demo Mode aktif. GOOGLE_SCRIPT_URL atau GOOGLE_SCRIPT_SECRET belum dikonfigurasi.",
-        supabase,
-        record
-      });
-    }
-
-    try {
-      const result = await submitToGoogleSheets(record);
-
-      return NextResponse.json({
-        success: true,
-        demo: false,
-        googleSheets: result,
-        supabase,
-        record
-      });
-    } catch (error) {
-      if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
-        return NextResponse.json({
-          success: true,
-          demo: true,
-          warning:
-            error instanceof Error
-              ? error.message
-              : "Google Sheets error, fallback ke Demo Mode.",
-          supabase,
-          record
-        });
-      }
-
-      // Pesan dari Apps Script (mis. HTML) tidak ditampilkan ke kandidat.
-      console.error("[api/submit] sheets", error instanceof Error ? error.message : error);
-      return NextResponse.json({ success: false, message: RETRY_MESSAGE }, { status: 503 });
-    }
+    const outcome = await processSubmit(payload, {
+      isErpConfigured: isSupabaseConfigured,
+      getContext: getHr2AssignmentContext,
+      saveToErp: saveHr2Result,
+      recordFromStored,
+      claimSheets: claimSheetsCopy,
+      finishSheets: finishSheetsCopy,
+      buildRecord: buildAssessmentRecord,
+      isSheetsConfigured: isGoogleSheetsConfigured,
+      saveToSheets: submitToGoogleSheets,
+      isPermanent: (error) => error instanceof PermanentSyncError
+    });
+    return NextResponse.json(outcome.body, { status: outcome.status });
   } catch (error) {
+    console.error("[api/submit]", error instanceof Error ? error.message : error);
     return NextResponse.json(
-      {
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Terjadi kesalahan saat submit assessment."
-      },
+      { success: false, message: "Hasil belum tersimpan. Jawaban Anda tetap aman, klik Submit Final sekali lagi." },
       { status: 500 }
     );
   }
