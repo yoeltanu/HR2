@@ -31,7 +31,8 @@ export async function callManual(action: string, payload: Record<string, unknown
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ ...payload, action, secret }),
-      cache: "no-store"
+      cache: "no-store",
+      signal: AbortSignal.timeout(30000)
     });
     data = await res.json();
   } catch (error) {

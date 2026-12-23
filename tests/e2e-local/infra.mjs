@@ -25,6 +25,7 @@ http.createServer((req, res) => {
   res.setHeader("content-type", "application/json");
   const url = new URL(req.url, "http://x");
   if (req.method === "GET") {
+    if (url.searchParams.get("action") === "dumpInvitations") return res.end(JSON.stringify(gas.table("ManualInvitations")));
     if (!url.search) return res.end(JSON.stringify(gas.table("Candidates").map(r => ({ id: r.candidate_id, level: Number(r.assessment_level), row: r }))));
     return res.end(JSON.stringify(gas.get(Object.fromEntries(url.searchParams))));
   }

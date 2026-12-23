@@ -52,7 +52,7 @@ function createInvitation_(invitation, codeHash) {
   const store = invitationRows_();
   const duplicate = store.rows.some(function(r) {
     return r.inv.whatsapp === invitation.whatsapp && r.inv.status === "active" &&
-      Date.parse(r.inv.deadlineAt) > Date.now();
+      Date.parse(r.inv.deadlineAt) + SUBMIT_GRACE_MS > Date.now();
   });
   if (duplicate) return fail_("duplicate_active");
   invitation.fullName = cleanText_(invitation.fullName);

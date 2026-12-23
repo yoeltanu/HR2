@@ -14,7 +14,8 @@ hasil uji dari Dashboard dengan **Hapus Terpilih**.
 4. Klik **Kirim via WhatsApp** atau **Salin pesan**. **Kode hanya tampil sekali.** Bila hilang: cabut undangan, buat baru.
 
 **Batas waktu** adalah batas terakhir tes harus **terkirim**, bukan batas mulai. Beri waktu cukup (lama tes 20–40 menit
-ditambah DISC).
+ditambah DISC). Sistem memberi toleransi 5 menit untuk gangguan jaringan; undangan pengganti untuk nomor yang sama
+baru bisa dibuat setelah toleransi itu lewat, atau setelah undangan lama dicabut.
 
 ## B. Peserta mengerjakan
 1. Buka alamat tes dari pesan, klik **Punya kode akses dari HR? Klik di sini**.
@@ -29,6 +30,11 @@ Hasil manual **tidak** masuk ke ERP.
 ## D. Mencabut undangan
 Di **Undangan Manual**, klik **Cabut**. **Wajib** dilakukan bila kemudian diketahui peserta sudah terdaftar di ERP.
 Undangan yang hasilnya sudah masuk tidak bisa dicabut.
+
+**Hati-hati bila peserta sedang mengerjakan:** mencabut lalu membuat undangan baru membuat peserta harus menekan
+**Reset Draft** dan mengulang dari awal.
+
+**Perangkat dipakai bergantian** (misalnya komputer kantor): minta tiap peserta memakai jendela privat/incognito.
 
 ## E. Daftar uji (centang)
 - [ ] Undangan untuk orang yang belum ada di ERP berhasil dibuat.

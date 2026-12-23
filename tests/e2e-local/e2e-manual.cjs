@@ -105,7 +105,8 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   if (SHOTS) await admin.screenshot({ path: SHOTS + "/hrga-undangan.png", fullPage: true });
   const listed = (await api(admin.request, "/api/admin/invitations", undefined, "get")).body.invitations;
   inv[2].id = listed[0].id;
-  rec("Kode akses tidak tersimpan/terdaftar dalam bentuk asli", !JSON.stringify(listed).includes(inv[2].code));
+  const stored = await (await fetch(GAS + "/?action=dumpInvitations")).text();
+  rec("Kode akses tidak tersimpan/terdaftar dalam bentuk asli", stored.includes(inv[2].id) && !stored.includes(inv[2].code) && !JSON.stringify(listed).includes(inv[2].code));
   for (const [n, level] of [[1, 1], [3, 3], [4, 1], [5, 1], [6, 2]]) {
     const r = await post(invite(n, { level }));
     inv[n] = { code: r.body.code, id: r.body.invitation?.id, phone: `0855000000${n}` };
@@ -157,7 +158,8 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
       await toggle("/__gas?down=0");
       await page.reload();
       await submitBtn(page).waitFor();
-      rec("Gangguan koneksi: draft dipulihkan setelah muat ulang", (await page.getByText("Soal 1 dari 45").count()) === 1);
+      rec("Gangguan koneksi: draft dipulihkan setelah muat ulang", (await page.getByText("Soal 1 dari 45").count()) === 1
+        && (await page.evaluate(() => JSON.parse(localStorage.getItem("hr_assessment_iq_answers") || "[]").filter((a) => a.selectedAnswer).length)) === kept);
     }
     page.on("dialog", (d) => d.accept().catch(() => {}));
     await submitBtn(page).click();
@@ -233,8 +235,9 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   rec("Detail hasil manual terbuka", (await admin.getByText("Undangan manual").count()) > 0);
 
   await toggle("/__erp?down=0");
-  rec("Database ERP: tidak ada penulisan dari jalur manual selain status login ERP uji",
-    (await (await toggle("/__writes")).json()).slice(writesBefore).every((w) => w.startsWith("PATCH /rest/v1/recruitment_test_assignments")));
+  // Kandidat Empat sudah "started" sejak e2e.cjs, jadi selama skrip ini tidak boleh ada tulisan sama sekali.
+  const writes = (await (await toggle("/__writes")).json()).slice(writesBefore);
+  rec("Database ERP: jalur manual tidak menulis apa pun", writes.length === 0, writes.join(" ; "));
   rec("Database ERP: hasil historis & pelamar tidak berubah",
     erpBefore.slice(0, 32) === erpSnapshot().slice(0, 32) && erpBefore.slice(64) === erpSnapshot().slice(64));
   rec("Sheets: baris hasil historis tidak berubah", JSON.stringify((await gasRows()).filter((r) => !String(r.id).startsWith("MAN-")).map((r) => r.row)) === historyBefore);

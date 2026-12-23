@@ -37,6 +37,13 @@ test("tulis hasil berhasil tetapi status belum tertandai: retry memakai hasil ya
   assert.equal(gas.table("Candidates").length, 1);
 });
 
+test("undangan baru untuk nomor sama ditahan selama undangan lama masih bisa submit (toleransi)", () => {
+  const gas = loadGas();
+  create(gas, "a", -60_000);
+  const again = gas.post({ action: "createInvitation", codeHash: "h2", invitation: { id: "a2", whatsapp: "62855a", deadlineAt: new Date(Date.now() + 60_000).toISOString() } });
+  assert.equal(again.code, "duplicate_active");
+});
+
 test("secret salah ditolak dan lock selalu dilepas", () => {
   const gas = loadGas();
   assert.equal(gas.post({ action: "listInvitations", secret: "lain" }).success, false);
