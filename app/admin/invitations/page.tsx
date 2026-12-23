@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import AdminLayout from "@/components/layout/AdminLayout";
 import { getActiveLevels, getActivePositions } from "@/lib/storage/adminConfig";
-import type { Invitation } from "@/lib/storage/manualInvitations";
+import type { Invitation } from "@/lib/storage/manualStore";
 
 const empty = { fullName: "", whatsapp: "", email: "", position: "", other: "", level: "1", deadline: "" };
 const input = "w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-cyan-500";
 
 const statusLabel = (i: Invitation) =>
-  i.status === "used" ? "Selesai" : i.status === "revoked" ? "Dicabut" : Date.parse(i.deadlineAt) <= Date.now() ? "Kedaluwarsa" : "Aktif";
+  i.status === "used" ? "Selesai" : i.status === "revoked" ? "Dicabut" : i.status === "expired" || Date.parse(i.deadlineAt) <= Date.now() ? "Kedaluwarsa" : "Aktif";
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
 

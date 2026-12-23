@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { createInvitationToken, hasAdminSecret } from "@/lib/utils/adminSession";
 import { normalizePhone } from "@/lib/utils/phone";
 import { clientIp, isBlocked, recordFailure } from "@/lib/utils/rateLimit";
-import { callManual, type Invitation } from "@/lib/storage/manualInvitations";
+import { findInvitation } from "@/lib/storage/manualStore";
 
 const fail = (status: number, message: string) => NextResponse.json({ success: false, message }, { status });
 const UNAVAILABLE = "Layanan login belum tersedia. Silakan coba lagi nanti atau hubungi HR.";
@@ -20,18 +20,14 @@ export async function POST(request: Request) {
   if (!whatsapp || !code) return fail(400, "Nomor telepon dan kode akses wajib diisi.");
 
   try {
-    const data = await callManual("findInvitation", {
-      whatsapp,
-      codeHash: createHash("sha256").update(code).digest("hex")
-    });
-    const inv = data.invitation as Invitation | undefined;
-    if (!data.success || !inv) {
+    const inv = await findInvitation(createHash("sha256").update(code).digest("hex"), whatsapp);
+    if (!inv) {
       recordFailure(key);
       return fail(404, "Nomor telepon atau kode akses salah.");
     }
     if (inv.status === "revoked") return fail(403, "Undangan sudah dicabut. Silakan hubungi HR.");
-    if (inv.status !== "active") return fail(403, "Tes untuk undangan ini sudah dikirim.");
-    if (!(Date.parse(inv.deadlineAt) > Date.now())) return fail(403, "Batas waktu pengerjaan sudah lewat. Silakan hubungi HR.");
+    if (inv.status === "used") return fail(403, "Tes untuk undangan ini sudah dikirim.");
+    if (inv.status === "expired" || !(Date.parse(inv.deadlineAt) > Date.now())) return fail(403, "Batas waktu pengerjaan sudah lewat. Silakan hubungi HR.");
 
     return NextResponse.json({
       success: true,

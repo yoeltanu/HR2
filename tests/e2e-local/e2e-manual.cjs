@@ -8,7 +8,11 @@ const out = [];
 const rec = (name, ok, note = "") => { out.push({ name, ok }); console.log(ok ? "PASS" : "FAIL", name, note); };
 const toggle = (path) => fetch(PROXY + path);
 const gasRows = async () => (await fetch(GAS)).json();
-const manualRows = async (id) => (await gasRows()).filter((r) => (id ? r.id === "MAN-" + id : String(r.id).startsWith("MAN-")));
+const own = (q) => cp.execFileSync("psql", ["-h", "/tmp", "-p", "54399", "-U", "postgres", "-d", "hr2own", "-tAc", q]).toString().trim();
+// Sumber utama = database HR2; Sheets hanya salinan.
+const manualRows = async (id) => JSON.parse(own(`select coalesce(json_agg(json_build_object('record', record, 'level', (record->'candidate'->>'assessmentLevel')::int)), '[]') from hr2_manual_results where deleted_at is null${id ? ` and candidate_id = 'MAN-${id}'` : ""}`));
+const sheetCopies = async (id) => (await gasRows()).filter((r) => (id ? r.id === "MAN-" + id : String(r.id).startsWith("MAN-")));
+const toggleOwn = (down) => fetch(`http://127.0.0.1:3395/__hr2?down=${down}`);
 const erpSnapshot = () => sql("select coalesce(md5(string_agg(r::text, '|' order by id)),'') from recruitment_test_results r")
   + sql("select md5(string_agg(a::text, '|' order by id)) from recruitment_test_assignments a")
   + sql("select md5(string_agg(c::text, '|' order by id)) from recruitment_candidates c");
@@ -96,8 +100,11 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   rec("ERP tidak tersedia: penerbitan ditahan", held.status === 503 && /tidak dapat diverifikasi/.test(held.body.message), held.body.message);
   await toggle("/__erp?down=0");
   await toggle("/__gas?down=1");
-  rec("Layanan manual mati: undangan gagal tertutup", (await post(invite(9))).status === 503);
+  rec("Cek wewenang tidak tersedia: undangan gagal tertutup", (await post(invite(9))).status === 503);
   await toggle("/__gas?down=0");
+  await toggleOwn(1);
+  rec("Database HR2 mati: undangan gagal tertutup", (await post(invite(9))).status === 503);
+  await toggleOwn(0);
   rec("Batas waktu lampau / level salah / email kosong ditolak",
     (await post(invite(9, { deadlineAt: future(-1000) }))).status === 400
     && (await post(invite(9, { level: 4 }))).status === 400
@@ -120,7 +127,7 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   if (SHOTS) await admin.screenshot({ path: SHOTS + "/hrga-undangan.png", fullPage: true });
   const listed = (await api(admin.request, "/api/admin/invitations", undefined, "get")).body.invitations;
   inv[2].id = listed[0].id;
-  const stored = await (await fetch(GAS + "/?action=dumpInvitations")).text();
+  const stored = own("select coalesce(json_agg(i), '[]') from hr2_manual_invitations i");
   rec("Kode akses tidak tersimpan/terdaftar dalam bentuk asli", stored.includes(inv[2].id) && !stored.includes(inv[2].code) && !JSON.stringify(listed).includes(inv[2].code));
   for (const [n, level] of [[1, 1], [3, 3], [4, 1], [5, 1], [6, 2]]) {
     const r = await post(invite(n, { level }));
@@ -161,16 +168,17 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
     await toIq(page);
     page.on("request", (q) => { if (q.url().endsWith("/api/manual/submit")) payloads[n] = q.postDataJSON(); });
 
+    if (n === 2) await toggle("/__gas?down=1"); // Sheets (salinan) mati saat submit
     if (n === 3) {
-      // Gangguan koneksi: layanan manual mati saat submit, lalu pulih.
-      await toggle("/__gas?down=1");
+      // Gangguan: database HR2 mati saat submit, lalu pulih.
+      await toggleOwn(1);
       let alertText = "";
       page.on("dialog", (d) => { if (!d.message().includes("kosong")) alertText = d.message(); d.accept().catch(() => {}); });
       await submitBtn(page).click();
       await page.waitForTimeout(3000);
       const kept = await page.evaluate(() => !!localStorage.getItem("hr_assessment_candidate_draft") && JSON.parse(localStorage.getItem("hr_assessment_iq_answers") || "[]").length);
       rec("Gangguan koneksi: tidak ada sukses palsu, draft utuh", page.url().includes("/test/iq") && /belum tersimpan/.test(alertText) && kept >= 1 && (await manualRows(inv[3].id)).length === 0);
-      await toggle("/__gas?down=0");
+      await toggleOwn(0);
       await page.reload();
       await submitBtn(page).waitFor();
       rec("Gangguan koneksi: draft dipulihkan setelah muat ulang", (await page.getByText("Soal 1 dari 45").count()) === 1
@@ -181,6 +189,14 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
     const done = await page.waitForURL("**/test/completed", { timeout: 20000 }).then(() => true).catch(() => false);
     const rows = await manualRows(inv[n].id);
     rec(`L${n}: submit berhasil, tepat satu hasil (ERP mati)`, done && rows.length === 1 && rows[0].level === n, `rows=${rows.length}`);
+    if (n === 2) {
+      rec("Sheets mati: hasil utama tersimpan, peserta selesai, salinan tertunda",
+        done && rows.length === 1 && (await sheetCopies(inv[2].id)).length === 0
+        && own(`select count(*) from hr2_manual_results where candidate_id = 'MAN-${inv[2].id}' and sheet_synced_at is null`) === "1");
+      await toggle("/__gas?down=0");
+    } else {
+      rec(`L${n}: satu salinan di Sheets`, (await sheetCopies(inv[n].id)).length === 1);
+    }
   }
 
   // ---------- Kepemilikan, submit ulang ----------
@@ -205,11 +221,13 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   rec("Peserta manual tidak bisa masuk lewat rute ERP", erpRoute.status === 400 && (await manualRows(inv[6].id)).length === 0);
   const forged = { ...p6, candidate: { ...p6.candidate, fullName: "=HYPERLINK(1)", positionApplied: "CEO", domicile: "=1+1", assignmentId: sql("select id from recruitment_test_assignments limit 1") } };
   const both = await Promise.all([send(forged), send(forged)]);
-  const row6 = (await manualRows(inv[6].id))[0]?.row ?? {};
-  rec("Identitas/posisi dari server; isian rumus dinetralkan; dua submit serentak = satu hasil",
-    both.every((r) => r.status === 200) && (await manualRows(inv[6].id)).length === 1
-    && row6.full_name === "Peserta 6" && row6.position_applied === "Accounting" && row6.domicile === "1+1" && !/invitationToken|assignmentId/.test(row6.full_record_json),
-    `${row6.full_name}/${row6.position_applied}/${row6.domicile}`);
+  const row6 = (await manualRows(inv[6].id))[0]?.record.candidate ?? {};
+  const copy6 = await sheetCopies(inv[6].id);
+  rec("Identitas/posisi dari server; dua submit serentak = satu hasil dan satu salinan; rumus tetap teks di Sheets",
+    both.every((r) => r.status === 200) && (await manualRows(inv[6].id)).length === 1 && copy6.length === 1
+    && row6.fullName === "Peserta 6" && row6.positionApplied === "Accounting" && copy6[0].row.domicile === "=1+1"
+    && !/invitationToken|assignmentId/.test(JSON.stringify(row6)),
+    `${row6.fullName}/${row6.positionApplied}/${copy6[0]?.row.domicile}`);
 
   // Dicabut di tengah pengerjaan.
   const page5 = await newPage(browser);
@@ -265,8 +283,24 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   rec("Database ERP: jalur manual tidak menulis apa pun", writes.length === 0, writes.join(" ; "));
   rec("Database ERP: hasil historis & pelamar tidak berubah",
     erpBefore.slice(0, 32) === erpSnapshot().slice(0, 32) && erpBefore.slice(64) === erpSnapshot().slice(64));
+  rec("Sheets: salinan tertunda terisi saat dashboard dibuka, tanpa baris ganda", (await sheetCopies()).length === 4 && (await sheetCopies(inv[2].id)).length === 1);
+  await toggle("/__gas?down=1");
+  const partial = (await api(admin.request, "/api/candidates", undefined, "get")).body;
+  rec("Sheets mati: dashboard tetap menampilkan hasil manual dari database utama + peringatan",
+    partial.success === true && /Sheets/.test(partial.warning) && partial.candidates.filter((c) => c.result_source === "manual").length === 4);
+  await toggle("/__gas?down=0");
+  await toggleOwn(1);
+  const noOwn = (await api(admin.request, "/api/candidates", undefined, "get")).body;
+  rec("Database HR2 mati: salinan Sheets tidak dipakai sebagai pengganti", /manual/.test(noOwn.warning) && !noOwn.candidates.some((c) => String(c.candidate_id).startsWith("MAN-")));
+  await toggleOwn(0);
   rec("Sheets: baris hasil historis tidak berubah", JSON.stringify((await gasRows()).filter((r) => !String(r.id).startsWith("MAN-")).map((r) => r.row)) === historyBefore);
   rec("Total hasil manual = 4 (L1, L2, L3, peserta 6)", (await manualRows()).length === 4);
+
+  await api(admin.request, "/api/candidates/delete", { candidateIds: ["MAN-" + inv[1].id] }, "delete");
+  const after = (await api(admin.request, "/api/candidates", undefined, "get")).body.candidates;
+  const resend = await send(p1);
+  rec("Hapus hasil manual: hilang dari dashboard, kirim ulang tidak menghidupkannya",
+    !after.some((c) => c.candidate_id === "MAN-" + inv[1].id) && resend.status === 200 && (await manualRows(inv[1].id)).length === 0);
 
   await browser.close();
   const failed = out.filter((o) => !o.ok);

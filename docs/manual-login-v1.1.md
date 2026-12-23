@@ -1,8 +1,8 @@
 # Login manual psikotes v1.1 — desain, DoD, rollback
 
-Risiko: **L4** (jalur autentikasi baru). Acuan: 10 kebutuhan bisnis yang disetujui (diringkas di bawah).
-Dokumen Blueprint v1.1 yang asli **belum tersedia** bagi pelaksana, sehingga pencocokan terhadapnya belum dilakukan.
-Penyimpanan utama di Google Sheets **menunggu konfirmasi Owner**; tidak ada database baru yang dibuat.
+Risiko: **L4** (jalur autentikasi baru). Acuan: 10 kebutuhan bisnis yang disetujui (diringkas di bawah) dan keputusan Owner:
+**Google Sheets bukan penyimpanan utama, hanya salinan hasil.** Dokumen Blueprint v1.1 asli **belum pernah diterima**
+pelaksana, sehingga pencocokan terhadap acceptance criteria-nya belum dilakukan.
 
 ## Kebutuhan
 1. Login manual hanya untuk kandidat eksternal yang belum terdaftar di ERP. 2. Kandidat ERP wajib jalur ERP.
@@ -11,62 +11,77 @@ Penyimpanan utama di Google Sheets **menunggu konfirmasi Owner**; tidak ada data
 8. Tolak bila sudah terdaftar di ERP; tahan bila status ERP tidak bisa diverifikasi. 9. Undangan sah tetap bisa dipakai saat ERP
 mati (selama layanan manual sehat); HRGA mencabut bila kemudian ternyata terdaftar. 10. Fungsi ERP, hasil historis, dan draft tetap.
 
-## Desain minimum (setelah review blueprint: APPROVE WITH CHANGES, semua temuan material diterapkan)
-- **Penyimpanan:** Google Sheets lewat Apps Script existing (tidak bergantung ERP). File baru `ManualAccess.gs`, sheet baru
-  `ManualInvitations` (aditif). Hasil ditambahkan ke sheet `Candidates`, sehingga langsung tampil di dashboard.
-  Database rekrutmen ERP hanya DIBACA, tidak pernah ditulisi jalur manual.
-- **Cek ERP (saat penerbitan), gagal tertutup:** `recruitment_candidates` dicari per nomor telepon (tahan tanda baca) dan email.
-  Semua status pelamar dihitung. Cocok → 409. Tidak terkonfigurasi, galat, atau tabel terbaca kosong → 503.
-- **Undangan:** nama, WhatsApp, email (wajib, agar cek ERP tidak hanya bergantung nomor), posisi, level, batas waktu.
-  Satu undangan aktif per nomor. Kode 10 karakter acak; hanya SHA-256 yang disimpan; ditampilkan sekali.
-- **Login:** WhatsApp + kode; pesan gagal seragam; 10 kali gagal / 10 menit per IP (kunci terpisah dari login ERP).
-- **Sesi:** token `idUndangan.HMAC("manual:"+id)`; bukan sesi admin.
-- **Submit:** rute terpisah `/api/manual/submit`; identitas, posisi, level diambil dari undangan. Apps Script, di dalam
-  `LockService`: hasil `MAN-<id>` sudah ada → kembalikan hasil tersimpan; selain itu cek status dan batas waktu
-  (tanpa toleransi; waktu dicatat saat permintaan diterima, sebelum antre lock), lalu tulis. Batas waktu = batas terakhir submit.
-- **Draft:** draft manual diberi `invitationId`; tidak pernah dimigrasi ke penugasan ERP; login manual tidak menimpa draft orang lain.
-- **HRGA:** halaman `/admin/invitations` (buat, daftar, cabut). Hanya akun aktif berperan `hrga` atau `superadmin`;
-  Apps Script memeriksanya dari sheet `AdminUsers` pada setiap permintaan (pencabutan akun berlaku seketika).
-  Sesi admin kini membawa username. Menambah atau mengubah akun hanya boleh `superadmin` (admin lain: password sendiri).
-- **Password bawaan:** akun `admin/admin123` tidak lagi dibuat otomatis, dan password `admin123` ditolak saat login,
-  tambah, ubah, serta pada login cadangan `ADMIN_PASSWORD`.
-- **Secret Apps Script:** bila Script Property `SECRET_KEY` belum diisi, semua permintaan berlapis secret ditolak.
-- **Anti rumus:** teks dari luar yang diawali `= + - @` disimpan sebagai teks di semua penulisan sheet.
-- **Sesi lama** tanpa username ditolak di semua rute admin. Sisa risiko: akun yang dinonaktifkan masih bisa melihat
-  dashboard sampai sesinya habis (maks. 12 jam); undangan dan perubahan akun langsung ditolak.
-- **Filter dashboard:** sumber ERP / Manual / Data lama, diturunkan saat dibaca (id `MAN-`, atau ada `assignmentId`).
-  Data tersimpan tidak diubah. "Data lama" = hasil tanpa penugasan ERP.
-- Tidak berubah: algoritma skor, rute dan alur submit ERP, dependency, skema database.
+## Desain
+
+### Penyimpanan
+- **Utama:** database Postgres milik HR2 (`supabase/hr2_manual_access.sql`), diakses dengan `HR2_SUPABASE_URL` dan
+  `HR2_SUPABASE_SERVICE_ROLE_KEY`. Kode tidak pernah memakai env rekrutmen untuk data manual. Env kosong = fitur tertutup.
+- Tabel `hr2_manual_invitations` dan `hr2_manual_results`; RLS aktif, hanya `service_role`.
+- **Satu undangan = satu hasil:** fungsi `hr2_submit_manual_result` mengunci baris undangan; ID tetap `MAN-<id undangan>`.
+  Satu undangan aktif per nomor (indeks unik). Tanpa toleransi; yang dipakai adalah waktu permintaan diterima database.
+- **Salinan:** setelah hasil tersimpan, disalin ke sheet `Candidates` (`copyManualResult`, idempoten di dalam `LockService`,
+  batas 8 detik). Gagal menyalin tidak menggagalkan submit; dicoba lagi saat dashboard dibuka (maks. 5 per muat) atau
+  saat peserta mengirim ulang. Tidak ada cron.
+- **Dashboard:** hasil manual dibaca dari database HR2; baris `MAN-` di Sheets diabaikan. Bila satu sumber gagal, sumber
+  lain tetap tampil dengan peringatan. Detail dan hapus (soft delete) juga memakai database HR2.
+
+### Aturan lain
+- **Cek ERP (saat penerbitan), gagal tertutup:** `recruitment_candidates` per nomor telepon dan email, semua status.
+  Hanya dibaca. Cocok → 409; tidak bisa diperiksa → 503.
+- **Login:** WhatsApp + kode 10 karakter (hanya SHA-256 disimpan); pesan gagal seragam; dibatasi per IP.
+- **Login dan submit peserta tidak bergantung pada ERP maupun Apps Script.**
+- **Kelola undangan:** hanya akun aktif berperan `hrga`/`superadmin` (diperiksa Apps Script dari sheet `AdminUsers` setiap
+  permintaan, sehingga menu HRGA tetap butuh Apps Script sehat).
+- **Password bawaan** `admin123` ditolak dan akun bawaan tidak dibuat. `SECRET_KEY` kosong = semua akses Apps Script ditolak.
+- Teks dari luar tidak menjadi rumus di Sheets maupun CSV. Sesi admin lama tanpa username ditolak; akun yang dinonaktifkan
+  masih bisa melihat dashboard sampai sesinya habis (maks. 12 jam).
+- **Filter sumber:** ERP / Manual / Data lama.
+- Tidak berubah: algoritma skor, rute dan alur submit ERP, skema database rekrutmen, data historis, dependency.
+
+### Batas yang diterima
+- Hapus yang berbarengan dengan penyalinan, atau Sheets mati saat menghapus, bisa meninggalkan baris di **salinan**.
+  Dashboard tidak terpengaruh.
+- Tanpa dashboard dibuka, salinan yang gagal tetap tertunda.
 
 ## Definition of Done
 Undangan → login → DISC + IQ level 1/2/3 → submit → tampil di dashboard; jalur ERP tetap lulus; penolakan (terdaftar ERP,
 kode salah/kedaluwarsa/dicabut, undangan milik orang lain), ERP mati, submit berulang, gangguan koneksi, data historis: lulus uji;
 review independen tanpa temuan material terbuka; rollback dan panduan HRGA tersedia.
 
-Batas bukti: pengujian memakai database lokal sekali pakai dan `Code.gs` + `ManualAccess.gs` yang dijalankan di tiruan
-layanan Google (bukan Sheet asli). Perilaku `LockService` dan format sel Sheets asli harus dipastikan lewat uji coba setelah aktivasi.
+Batas bukti: database diuji pada Postgres + PostgREST lokal (bukan Supabase); `Code.gs` + `ManualAccess.gs` dijalankan di
+tiruan layanan Google. **Spreadsheet, Apps Script, `LockService`, dan format sel asli belum diuji.**
+
+## Blocker penyediaan (keputusan Owner)
+HR2 belum punya database sendiri. Yang sudah diperiksa: env Vercel HR2 hanya berisi database rekrutmen ERP dan Google Sheets;
+project Supabase yang terlihat (ERP2, erp2-staging, gpis, satu project lama nonaktif) milik sistem lain atau tidak diketahui
+isinya; paket Free membatasi 2 project aktif dan ERP2 + gpis sudah aktif.
+
+| Opsi | Catatan |
+|---|---|
+| **A (disarankan):** project Supabase baru khusus HR2 | Memenuhi kemandirian. Perlu kuota: upgrade paket (berbayar), atau project di akun/organisasi Free lain. |
+| B: tabel `hr2_manual_*` di database rekrutmen | Tanpa biaya, tetapi satu database dengan data rekrutmen ERP; bila database itu mati, login manual ikut mati. Tidak sesuai arahan Owner saat ini. |
 
 ## Aktivasi (perlu persetujuan Owner, belum dilakukan)
-**Sebelum memasang apa pun** (bila dilewati, semua admin bisa terkunci):
-1. Sheet `AdminUsers`: pastikan ada minimal satu akun aktif `superadmin` dengan password kuat (bukan `admin123`), dan akun
-   HRGA berperan `hrga`. Ganti password akun `admin` lama atau set `active` = FALSE. Tidak ada akun yang dibuat otomatis;
-   pada instalasi baru, baris pertama diisi manual di sheet.
-2. Apps Script > Project Settings > Script Properties: **`SECRET_KEY`** (hanya nama ini yang dibaca) terisi, nilainya sama dengan env Vercel `GOOGLE_SCRIPT_SECRET`.
-3. Pastikan env database rekrutmen Production menunjuk ke database produksi.
-   Periksa sheet `Settings`, `Candidates`, dan `AdminUsers`: tidak ada sel berisi rumus (perlindungan baru hanya berlaku
-   untuk penulisan baru). Bila ditemukan, hapus rumusnya dan ganti semua password admin.
+**Persiapan:**
+1. Sediakan database HR2, jalankan `supabase/hr2_manual_access.sql`, isi env `HR2_SUPABASE_URL` dan
+   `HR2_SUPABASE_SERVICE_ROLE_KEY` di Vercel. Project Free dijeda bila lama tidak dipakai; pertimbangkan untuk produksi.
+2. Sheet `AdminUsers`: minimal satu `superadmin` aktif berpassword kuat (bukan `admin123`) dan akun HRGA berperan `hrga`.
+   Bila dilewati, semua admin bisa terkunci.
+3. Apps Script Properties: `SECRET_KEY` terisi, sama dengan env Vercel `GOOGLE_SCRIPT_SECRET`.
+4. Env database rekrutmen Production menunjuk ke database produksi.
+5. Sheet `Settings`, `Candidates`, `AdminUsers`: tidak ada sel berisi rumus. Bila ada, hapus dan ganti semua password.
 
-**Pemasangan:**
-4. Apps Script: cadangkan versi aktif, pasang `Code.gs` dari repo (bandingkan dulu dengan yang terpasang) dan
-   `ManualAccess.gs`, lalu deploy sebagai **versi baru pada deployment yang sama** (URL tetap).
-5. Segera merge PR → Vercel membangun Production otomatis. Tidak ada env baru dan tidak ada migrasi database.
-6. Semua admin logout lalu login ulang.
+**Pemasangan (urutan ini):**
+6. Apps Script: cadangkan versi aktif, pasang `Code.gs` (bandingkan dulu) dan `ManualAccess.gs`, deploy sebagai versi baru
+   pada deployment yang sama.
+7. Segera merge PR → Vercel membangun Production otomatis.
+8. Semua admin logout lalu login ulang.
 
-Di antara langkah 4 dan 5, aplikasi lama tidak bisa menambah atau mengubah akun admin (ditolak); tes kandidat tetap jalan.
-Bila urutan terbalik, menu undangan hanya menolak (fail closed).
+Di antara langkah 6 dan 7, aplikasi lama tidak bisa menambah/mengubah akun admin; tes kandidat tetap jalan.
 
 ## Rollback
-- Aplikasi: Vercel "Instant Rollback" ke deployment sebelumnya, atau revert commit merge.
-- Apps Script: pilih versi sebelumnya pada deployment. **Versi lama menghidupkan kembali akun bawaan dan menerima secret
-  kosong**, jadi password admin dan secret harus tetap terisi kuat. Sheet `ManualInvitations` dan baris `MAN-…` boleh
-  dibiarkan (aditif); data lama tidak diubah.
+- **Aplikasi:** Vercel "Instant Rollback". **Tabel HR2 dibiarkan**; datanya sumber utama hasil manual. Aplikasi versi lama
+  hanya menampilkan salinan yang sudah masuk Sheets, jadi buka dashboard dulu agar salinan tertunda terisi.
+- **Apps Script:** pilih versi sebelumnya. Versi lama menghidupkan lagi akun bawaan dan menerima secret kosong, jadi
+  password dan secret harus tetap terisi kuat.
+- **Skema:** `supabase/hr2_manual_access_rollback.sql` hanya untuk pemasangan kosong (menolak bila ada hasil).

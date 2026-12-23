@@ -1,6 +1,7 @@
 # Panduan uji coba HRGA: Login Manual Psikotes
 
-**Belum bisa dipakai sebelum fitur diaktifkan** (lihat "Aktivasi" di `manual-login-v1.1.md`; perlu persetujuan Owner).
+**Belum bisa dipakai sebelum database HR2 disediakan dan fitur diaktifkan** (lihat "Blocker penyediaan" dan "Aktivasi"
+di `manual-login-v1.1.md`; perlu persetujuan Owner).
 
 Fitur ini **hanya untuk kandidat luar yang belum terdaftar di ERP**. Kandidat yang sudah ada di ERP tetap ditugaskan tes dari ERP.
 
@@ -25,6 +26,8 @@ koneksi putus. Bila itu terjadi, buat undangan baru.
    Gunakan perangkat dan browser yang sama.
 
 ## C. Melihat hasil
+Data utama ada di Dashboard HR2; Google Sheets hanya salinan. **Jangan mengubah atau menghapus hasil manual di Sheets**:
+perubahan di sana tidak berpengaruh ke Dashboard. Bila muncul peringatan "gagal dimuat", sebagian data tidak sedang tampil.
 Menu **Dashboard**. Pilih filter sumber **ERP**, **Manual**, atau **Data lama** (hasil sebelum login ERP diwajibkan).
 Di **Detail** hasil manual, kolom Sumber berisi "Undangan manual".
 Hasil manual **tidak** masuk ke ERP.
@@ -49,7 +52,9 @@ Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 - [ ] Akun admin biasa **tidak bisa** membuat, melihat, atau mencabut undangan.
 - [ ] `admin` / `admin123` **tidak bisa** login.
 - [ ] Filter ERP, Manual, dan Data lama menampilkan hasil yang benar.
-- [ ] Buka sheet `ManualInvitations` dan `Candidates`: nama, nomor, dan posisi tersimpan sebagai teks, tanpa baris ganda.
+- [ ] Buka sheet `Candidates`: setiap hasil manual muncul **satu kali** (ID berawalan `MAN-`), isiannya tersimpan sebagai teks.
+- [ ] Bersama developer, di lingkungan uji: putuskan sambungan Sheets lalu kirim satu tes. Peserta tetap selesai, hasil
+      tampil di Dashboard, dan salinan muncul di sheet setelah Sheets pulih dan Dashboard dibuka lagi.
 - [ ] Tekan **Submit Final** dua kali cepat (atau di dua tab): tetap satu hasil.
 
 ## Arti pesan yang mungkin muncul
@@ -60,7 +65,7 @@ Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 | Nomor ini masih punya undangan aktif | Cabut yang lama dulu. |
 | Hanya administrator HRGA yang boleh mengelola undangan | Minta superadmin mengatur peran akun Anda. |
 | Silakan login ulang | Logout, lalu login lagi. |
-| Layanan login manual belum tersedia | Hubungi developer (Apps Script belum dipasang/diperbarui). |
+| Layanan login manual belum tersedia | Hubungi developer (database HR2 atau Apps Script belum siap). |
 | Ada pengerjaan lain yang belum selesai di perangkat ini | Pakai perangkat atau jendela privat lain. |
 
 Laporkan setiap hasil yang tidak sesuai: langkahnya, jam, dan foto layar (tanpa menampilkan kode akses).

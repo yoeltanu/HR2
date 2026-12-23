@@ -76,7 +76,8 @@ export async function fetchCandidatesFromGoogleSheets() {
   )}`;
 
   const response = await fetch(url, {
-    cache: "no-store"
+    cache: "no-store",
+    signal: AbortSignal.timeout(20000)
   });
 
   const data = await parseJsonResponse(response);

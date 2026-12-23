@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/utils/adminSession";
 import { fetchCandidateDetailFromGoogleSheets } from "@/lib/storage/googleSheets";
+import { getResult, isManualStoreConfigured } from "@/lib/storage/manualStore";
 
 export async function GET(
   request: NextRequest,
@@ -20,6 +21,18 @@ export async function GET(
       },
       { status: 401 }
     );
+  }
+
+  // Hasil manual hanya dibaca dari database HR2, bukan dari salinan Sheets.
+  if (context.params.id.startsWith("MAN-")) {
+    try {
+      if (!isManualStoreConfigured()) throw new Error("Penyimpanan HR2 belum dikonfigurasi.");
+      const result = await getResult(context.params.id);
+      return NextResponse.json({ success: true, candidate: result?.record ?? null });
+    } catch (error) {
+      console.error("[api/candidate]", error instanceof Error ? error.message : error);
+      return NextResponse.json({ success: false, message: "Gagal mengambil detail kandidat." }, { status: 500 });
+    }
   }
 
   try {

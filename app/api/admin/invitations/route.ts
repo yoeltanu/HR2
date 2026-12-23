@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { readAdminUser } from "@/lib/utils/adminSession";
 import { normalizePhone } from "@/lib/utils/phone";
 import { isRegisteredInErp, isSupabaseConfigured } from "@/lib/storage/supabaseResults";
-import { MANUAL_UNAVAILABLE_MESSAGE, callManual } from "@/lib/storage/manualInvitations";
+import { createInvitation, isManualStoreConfigured, listInvitations, revokeInvitation } from "@/lib/storage/manualStore";
+import { MANUAL_UNAVAILABLE_MESSAGE, isInvitationManager } from "@/lib/storage/manualSheets";
 
 // Tanpa 0/O, 1/I/L agar tidak salah ketik.
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -18,29 +19,33 @@ function unavailable(error: unknown) {
   return fail(503, MANUAL_UNAVAILABLE_MESSAGE);
 }
 
-export async function GET(request: NextRequest) {
+/** Sesi sah + akun aktif berperan HRGA/superadmin + penyimpanan HR2 siap. */
+async function authorize(request: NextRequest): Promise<{ actor: string } | { response: NextResponse }> {
   const actor = readAdminUser(request);
-  if (!actor) return fail(401, RELOGIN);
+  if (!actor) return { response: fail(401, RELOGIN) };
   try {
-    const data = await callManual("listInvitations", { actor });
-    if (data.code === "forbidden") return fail(403, FORBIDDEN);
-    if (!Array.isArray(data.invitations)) return fail(503, MANUAL_UNAVAILABLE_MESSAGE);
-    return NextResponse.json({ success: true, invitations: data.invitations });
+    if (!(await isInvitationManager(actor))) return { response: fail(403, FORBIDDEN) };
+  } catch (error) {
+    return { response: unavailable(error) };
+  }
+  if (!isManualStoreConfigured()) return { response: fail(503, MANUAL_UNAVAILABLE_MESSAGE) };
+  return { actor };
+}
+
+export async function GET(request: NextRequest) {
+  const auth = await authorize(request);
+  if ("response" in auth) return auth.response;
+  try {
+    return NextResponse.json({ success: true, invitations: await listInvitations() });
   } catch (error) {
     return unavailable(error);
   }
 }
 
 export async function POST(request: NextRequest) {
-  const actor = readAdminUser(request);
-  if (!actor) return fail(401, RELOGIN);
-  // Periksa wewenang sebelum menyentuh ERP, agar admin lain tidak bisa memakai form ini untuk menanyakan data ERP.
-  try {
-    const allowed = await callManual("checkInvitationManager", { actor });
-    if (!allowed.success) return fail(403, FORBIDDEN);
-  } catch (error) {
-    return unavailable(error);
-  }
+  // Wewenang diperiksa sebelum menyentuh ERP, agar admin lain tidak bisa memakai form ini untuk menanyakan data ERP.
+  const auth = await authorize(request);
+  if ("response" in auth) return auth.response;
 
   const body = await request.json().catch(() => null);
   const fullName = String(body?.fullName ?? "").trim();
@@ -71,27 +76,16 @@ export async function POST(request: NextRequest) {
 
   const code = Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
   try {
-    const data = await callManual("createInvitation", {
-      actor,
-      codeHash: createHash("sha256").update(code).digest("hex"),
-      invitation: {
-        id: randomUUID(),
-        fullName,
-        whatsapp,
-        email,
-        positionApplied,
-        level,
-        deadlineAt: deadline.toISOString(),
-        createdAt: new Date().toISOString()
-      }
-    });
-    if (data.code === "forbidden") return fail(403, FORBIDDEN);
-    if (data.code === "duplicate_active") {
+    const invitation = await createInvitation(
+      { id: randomUUID(), fullName, whatsapp, email, positionApplied, level: level as 1 | 2 | 3, deadlineAt: deadline.toISOString() },
+      createHash("sha256").update(code).digest("hex"),
+      auth.actor
+    );
+    if (!invitation) {
       return fail(409, "Nomor ini masih punya undangan aktif. Cabut undangan lama sebelum membuat yang baru.");
     }
-    if (!data.success || !data.invitation) return fail(503, MANUAL_UNAVAILABLE_MESSAGE);
     // Kode hanya dikirim sekali di sini; yang tersimpan hanya hash-nya.
-    return NextResponse.json({ success: true, invitation: data.invitation, code });
+    return NextResponse.json({ success: true, invitation, code });
   } catch (error) {
     return unavailable(error);
   }
@@ -99,16 +93,14 @@ export async function POST(request: NextRequest) {
 
 /** Cabut undangan. */
 export async function PATCH(request: NextRequest) {
-  const actor = readAdminUser(request);
-  if (!actor) return fail(401, RELOGIN);
+  const auth = await authorize(request);
+  if ("response" in auth) return auth.response;
   const body = await request.json().catch(() => null);
   if (!body?.id) return fail(400, "id wajib diisi.");
   try {
-    const data = await callManual("revokeInvitation", { actor, id: String(body.id) });
-    if (data.code === "forbidden") return fail(403, FORBIDDEN);
-    if (data.code === "used") return fail(409, "Undangan sudah dipakai (hasil sudah masuk), tidak bisa dicabut.");
-    if (data.code === "not_found") return fail(404, "Undangan tidak ditemukan.");
-    if (!data.success) return fail(503, MANUAL_UNAVAILABLE_MESSAGE);
+    const outcome = await revokeInvitation(String(body.id));
+    if (outcome === "used") return fail(409, "Undangan sudah dipakai (hasil sudah masuk), tidak bisa dicabut.");
+    if (outcome === "not_found") return fail(404, "Undangan tidak ditemukan.");
     return NextResponse.json({ success: true });
   } catch (error) {
     return unavailable(error);

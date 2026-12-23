@@ -187,20 +187,8 @@ export default function CandidateDetailPage({
           }
         }
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message + " Data demo localStorage ditampilkan."
-            : "Fallback demo detail."
-        );
-
-        let demoRecord = getDemoRecordById(params.id);
-
-        if (!demoRecord) {
-          seedSampleDemoRecords();
-          demoRecord = getDemoRecordById(params.id);
-        }
-
-        setRecord(demoRecord);
+        setError(err instanceof Error ? err.message : "Gagal mengambil detail kandidat.");
+        setRecord(null);
       } finally {
         setLoading(false);
       }

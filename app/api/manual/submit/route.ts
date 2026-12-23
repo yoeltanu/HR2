@@ -4,7 +4,10 @@ import { buildAssessmentRecord } from "@/lib/combined/combinedScoring";
 import { RETRY_MESSAGE } from "@/lib/submit/processSubmit";
 import { readInvitationToken } from "@/lib/utils/adminSession";
 import { validateAssessmentPayload } from "@/lib/utils/validation";
-import { callManual, type Invitation } from "@/lib/storage/manualInvitations";
+import { getInvitation, submitResult } from "@/lib/storage/manualStore";
+import { copyResultToSheet } from "@/lib/storage/manualSheets";
+
+export const maxDuration = 30;
 
 const fail = (status: number, message: string) => NextResponse.json({ success: false, message }, { status });
 
@@ -16,7 +19,10 @@ const REJECTED: Record<string, string> = {
   invalid: "Hasil ditolak. Hubungi HR."
 };
 
-/** Submit jalur undangan manual. Mesin skor sama dengan jalur ERP; hasil hanya disimpan di HR2 (tidak dikirim ke ERP). */
+/**
+ * Submit jalur undangan manual. Mesin skor sama dengan jalur ERP. Hasil disimpan di database HR2 (tidak dikirim ke ERP);
+ * salinan ke Google Sheets best effort: kegagalannya tidak menggagalkan submit.
+ */
 export async function POST(request: Request) {
   const payload = (await request.json().catch(() => null)) as AssessmentPayload | null;
   const errors = validateAssessmentPayload(payload as AssessmentPayload, false);
@@ -28,9 +34,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const found = await callManual("getInvitation", { id: invitationId });
-    const inv = found.invitation as Invitation | undefined;
-    if (!found.success || !inv) return fail(403, REJECTED.not_found);
+    const inv = await getInvitation(invitationId);
+    if (!inv) return fail(403, REJECTED.not_found);
     if (Number(payload.candidate.assessmentLevel) !== Number(inv.level)) return fail(403, "Level tes tidak sesuai undangan. Hubungi HR.");
 
     // Identitas, posisi, dan level selalu dari undangan; isian lain dari peserta dibatasi panjangnya.
@@ -50,8 +55,9 @@ export async function POST(request: Request) {
       consent: true
     };
 
-    const data = await callManual("submitInvitation", { id: invitationId, record: buildAssessmentRecord(payload) });
-    if (!data.success || !data.record) return fail(403, REJECTED[data.code ?? ""] ?? REJECTED.invalid);
+    const data = await submitResult(invitationId, buildAssessmentRecord(payload));
+    if (!data.record) return fail(403, REJECTED[data.code ?? ""] ?? REJECTED.invalid);
+    if (!data.sheet_synced_at && !data.deleted_at) await copyResultToSheet(data.record);
     return NextResponse.json({ success: true, already: Boolean(data.already), record: data.record });
   } catch (error) {
     console.error("[api/manual/submit]", error instanceof Error ? error.message : error);

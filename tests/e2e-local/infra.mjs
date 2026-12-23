@@ -24,12 +24,23 @@ http.createServer((req, res) => {
     res.writeHead(r.status, { "content-type": "application/json" }); res.end(Buffer.from(await r.arrayBuffer()));
   });
 }).listen(3398);
+// Proxy database HR2 (PostgREST kedua, database terpisah dari rekrutmen) + saklar gangguan
+let hr2Down = false;
+http.createServer((req, res) => {
+  if (req.url.startsWith("/__hr2")) { hr2Down = req.url.includes("down=1"); res.end("ok"); return; }
+  const chunks = []; req.on("data", c => chunks.push(c)); req.on("end", async () => {
+    if (hr2Down) { res.writeHead(503); res.end("{}"); return; }
+    const h = { ...req.headers }; delete h.host; delete h["content-length"]; delete h.authorization; delete h.apikey;
+    const r = await fetch("http://localhost:3396" + req.url.replace(/^\/rest\/v1/, ""), { method: req.method, headers: h, body: ["GET","HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks) });
+    res.writeHead(r.status, { "content-type": "application/json" }); res.end(Buffer.from(await r.arrayBuffer()));
+  });
+}).listen(3395);
 // Apps Script lokal (BUKAN Sheets production). GET tanpa parameter = ringkasan baris hasil untuk tes.
 http.createServer((req, res) => {
   res.setHeader("content-type", "application/json");
   const url = new URL(req.url, "http://x");
   if (req.method === "GET") {
-    if (url.searchParams.get("action") === "dumpInvitations") return res.end(JSON.stringify(gas.table("ManualInvitations")));
+    if (url.search && gasDown) { res.writeHead(500); return res.end("<html>down</html>"); }
     if (!url.search) return res.end(JSON.stringify(gas.table("Candidates").map(r => ({ id: r.candidate_id, level: Number(r.assessment_level), row: r }))));
     return res.end(JSON.stringify(gas.get(Object.fromEntries(url.searchParams))));
   }

@@ -84,15 +84,13 @@ export default function DashboardPage() {
         } else {
           setDemo(false);
           setRows(data.candidates || []);
+          setError(data.warning || "");
         }
       } catch (err) {
-        setDemo(true);
-        setError(
-          err instanceof Error
-            ? err.message + " Data demo localStorage ditampilkan."
-            : "Fallback demo mode."
-        );
-        loadDemoRowsWithSamples();
+        // Gagal memuat: jangan menampilkan data contoh seolah-olah data asli.
+        setDemo(false);
+        setRows([]);
+        setError(err instanceof Error ? err.message : "Gagal memuat kandidat.");
       } finally {
         setLoading(false);
       }

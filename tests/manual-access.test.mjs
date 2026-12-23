@@ -5,68 +5,58 @@ import { loadGas } from "./e2e-local/gas-fake.mjs";
 process.env.GOOGLE_SCRIPT_SECRET = "s";
 const { createAdminToken, createInvitationToken, readInvitationToken, verifyAdminToken, readAdminUser } = await import("../lib/utils/adminSession.ts");
 const { rowsToCsv } = await import("../lib/utils/csv.ts");
+const { isManualCandidateId, isManualStoreConfigured, isUuid } = await import("../lib/storage/manualStore.ts");
+const { mergeRows } = await import("../lib/storage/candidateList.ts");
 
 const newGas = () => {
   const gas = loadGas();
   gas.addUser("hr", "pw-hr", "hrga");
   return gas;
 };
-const create = (gas, id, deadlineMs) =>
-  gas.post({ action: "createInvitation", actor: "hr", codeHash: `h-${id}`, invitation: { id, fullName: "P", whatsapp: `62855${id}`, positionApplied: "X", level: 1, deadlineAt: new Date(Date.now() + deadlineMs).toISOString() } });
-const submit = (gas, id) => gas.post({ action: "submitInvitation", id, record: { candidate: { fullName: "P" }, combined: {} } });
+const record = (id, extra = {}) => ({ candidate_id: `MAN-${id}`, candidate: { fullName: "P", ...extra }, disc: {}, iq: {}, combined: {} });
+const copy = (gas, id) => gas.post({ action: "copyManualResult", record: record(id) });
 
-test("batas waktu tanpa toleransi: lewat sedikit pun ditolak; hasil yang sudah tersimpan tetap dikembalikan", async () => {
+test("salinan Sheets: ID tetap, panggilan berulang tidak menambah baris; baris yang dihapus tidak dibuat lagi", () => {
   const gas = newGas();
-  create(gas, "a", -1000);
-  assert.equal(submit(gas, "a").code, "expired");
-  create(gas, "b", 300);
-  assert.equal(submit(gas, "b").success, true);
-  await new Promise((r) => setTimeout(r, 400));
-  assert.equal(submit(gas, "b").already, true);
-  assert.equal(gas.table("Candidates").length, 1);
-});
-
-test("antre lock tidak membuat submit tepat waktu dianggap terlambat", () => {
-  const gas = newGas();
-  create(gas, "a", 100);
-  gas.hooks.beforeWrite = () => { const until = Date.now() + 200; while (Date.now() < until); };
-  assert.equal(submit(gas, "a").success, true);
-});
-
-test("hasil dihapus dari dashboard lalu submit ulang: tidak ada baris baru", () => {
-  const gas = newGas();
-  create(gas, "a", 60_000);
-  submit(gas, "a");
+  assert.equal(copy(gas, "a").already, false);
+  assert.equal(copy(gas, "a").already, true);
   gas.post({ action: "deleteCandidates", candidateIds: ["MAN-a"] });
-  assert.equal(submit(gas, "a").already, true);
+  assert.equal(copy(gas, "a").already, true);
   assert.equal(gas.table("Candidates").length, 1);
-  assert.equal(gas.post({ action: "revokeInvitation", actor: "hr", id: "a" }).code, "used");
+  assert.equal(gas.post({ action: "copyManualResult", record: { candidate_id: "CAND-1", candidate: {} } }).code, "invalid");
 });
 
-test("tulis hasil berhasil tetapi status belum tertandai: retry memakai hasil yang sama", () => {
+test("salinan Sheets: penyela saat menulis ditahan lock; gagal tulis bisa diulang tanpa baris ganda", () => {
   const gas = newGas();
-  create(gas, "a", 60_000);
-  gas.post({ action: "submitAssessment", record: { candidate_id: "MAN-a", candidate: {} } });
-  assert.equal(submit(gas, "a").already, true);
-  assert.equal(gas.post({ action: "getInvitation", id: "a" }).invitation.status, "used");
+  const intruders = [];
+  gas.hooks.beforeWrite = () => { gas.hooks.beforeWrite = null; intruders.push(copy(gas, "a")); };
+  assert.equal(copy(gas, "a").success, true);
+  assert.ok(intruders.length === 1 && intruders[0].success === false);
   assert.equal(gas.table("Candidates").length, 1);
+  gas.hooks.beforeWrite = () => { throw new Error("kuota habis"); };
+  assert.equal(copy(gas, "b").success, false);
+  gas.hooks.beforeWrite = null;
+  assert.equal(gas.locks.held, false);
+  assert.equal(copy(gas, "b").success, true);
+  assert.equal(gas.table("Candidates").length, 2);
+  assert.equal(gas.locks.unlockedWrites, 0);
 });
 
 test("secret belum dikonfigurasi: semua permintaan ditolak, termasuk secret kosong", () => {
   const gas = loadGas("");
   for (const secret of ["", "apa-saja", undefined]) {
     assert.equal(gas.post({ action: "submitAssessment", secret, record: { candidate: {} } }).message, "Unauthorized");
-    assert.equal(gas.post({ action: "listInvitations", secret }).message, "Unauthorized");
+    assert.equal(gas.post({ action: "checkInvitationManager", secret }).message, "Unauthorized");
     assert.equal(gas.get({ action: "getCandidates", secret }).message, "Unauthorized");
   }
   assert.equal(gas.table("Candidates").length, 0);
 });
 
-test("secret salah ditolak dan lock selalu dilepas", () => {
+test("secret salah ditolak", () => {
   const gas = newGas();
-  assert.equal(gas.post({ action: "listInvitations", actor: "hr", secret: "lain" }).success, false);
-  assert.equal(submit(gas, "tidak-ada").code, "not_found");
-  assert.equal(gas.locks.held, false);
+  assert.equal(gas.post({ action: "checkInvitationManager", actor: "hr", secret: "lain" }).success, false);
+  assert.equal(gas.post({ action: "copyManualResult", record: record("a"), secret: "lain" }).success, false);
+  assert.equal(gas.table("Candidates").length, 0);
 });
 
 test("tidak ada akun bawaan; admin123 tidak bisa login atau dibuat", () => {
@@ -88,10 +78,9 @@ test("kelola undangan hanya hrga/superadmin aktif; admin biasa tidak bisa menaik
   gas.addUser("lama", "pw", "hrga", false);
   gas.addUser("bos", "pw-bos", "superadmin");
   for (const actor of [undefined, "", "staf", "lama", "tidak-ada"]) {
-    for (const action of ["createInvitation", "listInvitations", "revokeInvitation", "checkInvitationManager"]) {
-      assert.equal(gas.post({ action, actor, id: "a", invitation: { id: "z" }, codeHash: "h" }).code, "forbidden", `${actor}/${action}`);
-    }
+    assert.equal(gas.post({ action: "checkInvitationManager", actor }).code, "forbidden", String(actor));
   }
+  assert.equal(gas.post({ action: "checkInvitationManager", actor: "bos" }).success, true);
   const update = (actor, body) => gas.post({ action: "updateAdminUser", actor, ...body }).success;
   assert.equal(update("staf", { username: "staf", role: "hrga" }), false);
   assert.equal(update("staf", { username: "hr", password: "bajak-akun" }), false);
@@ -99,37 +88,6 @@ test("kelola undangan hanya hrga/superadmin aktif; admin biasa tidak bisa menaik
   assert.equal(update("staf", { username: "staf", password: "pw-staf-baru" }), true);
   assert.equal(update("bos", { username: "staf", role: "hrga" }), true);
   assert.equal(gas.post({ action: "checkInvitationManager", actor: "staf" }).success, true);
-});
-
-test("penguncian: permintaan yang menyela saat penulisan ditahan lock; satu hasil; tidak ada tulisan tanpa lock", () => {
-  const gas = newGas();
-  create(gas, "a", 60_000);
-  const intruders = [];
-  gas.hooks.beforeWrite = () => {
-    gas.hooks.beforeWrite = null;
-    intruders.push(submit(gas, "a"), create(gas, "a2", 60_000));
-  };
-  assert.equal(submit(gas, "a").success, true);
-  assert.equal(intruders.length, 2);
-  assert.ok(intruders.every((r) => r.success === false));
-  assert.equal(gas.table("Candidates").length, 1);
-  assert.equal(gas.table("ManualInvitations").length, 1);
-  gas.post({ action: "revokeInvitation", actor: "hr", id: "a" });
-  assert.equal(gas.locks.unlockedWrites, 0);
-});
-
-test("gagal di tengah penulisan: retry memulihkan tanpa hasil ganda", () => {
-  for (const failingSheet of ["Candidates", "ManualInvitations"]) {
-    const gas = newGas();
-    create(gas, "a", 60_000);
-    gas.hooks.beforeWrite = (name) => { if (name === failingSheet) throw new Error("kuota habis"); };
-    assert.equal(submit(gas, "a").success, false);
-    assert.equal(gas.locks.held, false);
-    gas.hooks.beforeWrite = null;
-    assert.equal(submit(gas, "a").success, true);
-    assert.equal(gas.table("Candidates").length, 1, failingSheet);
-    assert.equal(gas.post({ action: "getInvitation", id: "a" }).invitation.status, "used");
-  }
 });
 
 test("tidak ada penulisan yang menjadi rumus Sheets (setting, password, data kandidat ERP)", () => {
@@ -154,12 +112,30 @@ test("export CSV tidak membawa rumus ke Excel; angka tidak berubah", () => {
 
 test("asal hasil: manual, ERP, dan data lama", () => {
   const gas = newGas();
-  create(gas, "a", 60_000);
-  submit(gas, "a");
+  copy(gas, "a");
   gas.post({ action: "submitAssessment", record: { candidate_id: "CAND-1", candidate: { assignmentId: "x" } } });
   gas.post({ action: "submitAssessment", record: { candidate_id: "CAND-2", candidate: {} } });
   const rows = gas.get({ action: "getCandidates", secret: "local-secret" }).candidates;
   assert.deepEqual(Object.fromEntries(rows.map((r) => [r.candidate_id, r.result_source])), { "MAN-a": "manual", "CAND-1": "erp", "CAND-2": "lama" });
+});
+
+test("dashboard: hasil manual diambil dari sumber utama, salinan MAN- di Sheets diabaikan", () => {
+  const stored = { candidate_id: "MAN-1", created_at: "2026-01-02", record: { candidate: { fullName: "Utama" }, disc: {}, iq: {}, combined: {}, redFlags: [] } };
+  const rows = mergeRows([{ candidate_id: "MAN-1", full_name: "Salinan" }, { candidate_id: "CAND-1", created_at: "2026-01-01" }], [stored]);
+  assert.deepEqual(rows.map((r) => r.candidate_id), ["CAND-1", "MAN-1"]);
+  assert.equal(rows[1].full_name, "Utama");
+  assert.equal(rows[1].result_source, "manual");
+});
+
+test("penyimpanan manual tidak pernah memakai database rekrutmen; ID tidak sah ditolak", () => {
+  process.env.RECRUITMENT_SUPABASE_URL = "http://erp";
+  process.env.RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY = "k";
+  assert.equal(isManualStoreConfigured(), false);
+  delete process.env.RECRUITMENT_SUPABASE_URL;
+  delete process.env.RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY;
+  assert.equal(isUuid("1) or (1=1"), false);
+  assert.equal(isManualCandidateId("MAN-00000000-0000-4000-8000-000000000000&deleted_at=is.null"), false);
+  assert.equal(isManualCandidateId("MAN-00000000-0000-4000-8000-000000000000"), true);
 });
 
 test("token peserta dan token admin tidak bisa saling dipakai", () => {
