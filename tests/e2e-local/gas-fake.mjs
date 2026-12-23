@@ -15,7 +15,8 @@ export function loadGas(secret = "local-secret") {
   };
   const coerce = (v) => {
     if (typeof v !== "string") return v;
-    if (/^[=+]/.test(v)) return `#FORMULA ${v}`;
+    if (v.startsWith("'")) return v.slice(1); // apostrof = paksa teks, tidak ikut terbaca
+    if (/^[=+@]|^-\D/.test(v)) return `#RUMUS ${v}`;
     return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
   };
   const makeSheet = (name) => {

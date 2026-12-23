@@ -131,6 +131,21 @@ test("gagal di tengah penulisan: retry memulihkan tanpa hasil ganda", () => {
   }
 });
 
+test("tidak ada penulisan yang menjadi rumus Sheets (setting, password, data kandidat ERP)", () => {
+  const gas = newGas();
+  gas.addUser("staf", "pw-staf", "admin");
+  const formula = '=JOIN(",",AdminUsers!B2:B20)';
+  gas.post({ action: "updateSetting", key: "x", value: formula });
+  gas.post({ action: "updateSetting", key: "x", value: formula });
+  gas.post({ action: "updateAdminUser", actor: "staf", username: "staf", password: formula });
+  gas.post({ action: "submitAssessment", record: { candidate_id: "CAND-1", candidate: { domicile: formula, age: "+1", education: "@x" } } });
+  for (const name of ["Settings", "AdminUsers", "Candidates"]) {
+    assert.ok(!JSON.stringify(gas.table(name)).includes("RUMUS"), name);
+  }
+  assert.equal(gas.table("Settings")[0].value, formula);
+  assert.equal(gas.post({ action: "loginAdmin", username: "staf", password: formula }).success, true);
+});
+
 test("asal hasil: manual, ERP, dan data lama", () => {
   const gas = newGas();
   create(gas, "a", 60_000);

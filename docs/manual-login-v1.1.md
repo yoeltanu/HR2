@@ -30,7 +30,10 @@ mati (selama layanan manual sehat); HRGA mencabut bila kemudian ternyata terdaft
   Sesi admin kini membawa username. Menambah atau mengubah akun hanya boleh `superadmin` (admin lain: password sendiri).
 - **Password bawaan:** akun `admin/admin123` tidak lagi dibuat otomatis, dan password `admin123` ditolak saat login,
   tambah, ubah, serta pada login cadangan `ADMIN_PASSWORD`.
-- **Secret Apps Script:** bila `SECRET_KEY`/`GOOGLE_SCRIPT_SECRET` belum diisi, semua permintaan berlapis secret ditolak.
+- **Secret Apps Script:** bila Script Property `SECRET_KEY` belum diisi, semua permintaan berlapis secret ditolak.
+- **Anti rumus:** teks dari luar yang diawali `= + - @` disimpan sebagai teks di semua penulisan sheet.
+- **Sesi lama** tanpa username ditolak di semua rute admin. Sisa risiko: akun yang dinonaktifkan masih bisa melihat
+  dashboard sampai sesinya habis (maks. 12 jam); undangan dan perubahan akun langsung ditolak.
 - **Filter dashboard:** sumber ERP / Manual / Data lama, diturunkan saat dibaca (id `MAN-`, atau ada `assignmentId`).
   Data tersimpan tidak diubah. "Data lama" = hasil tanpa penugasan ERP.
 - Tidak berubah: algoritma skor, rute dan alur submit ERP, dependency, skema database.
@@ -48,7 +51,7 @@ layanan Google (bukan Sheet asli). Perilaku `LockService` dan format sel Sheets 
 1. Sheet `AdminUsers`: pastikan ada minimal satu akun aktif `superadmin` dengan password kuat (bukan `admin123`), dan akun
    HRGA berperan `hrga`. Ganti password akun `admin` lama atau set `active` = FALSE. Tidak ada akun yang dibuat otomatis;
    pada instalasi baru, baris pertama diisi manual di sheet.
-2. Apps Script > Project Settings > Script Properties: `SECRET_KEY` atau `GOOGLE_SCRIPT_SECRET` terisi dan sama dengan env Vercel.
+2. Apps Script > Project Settings > Script Properties: **`SECRET_KEY`** (hanya nama ini yang dibaca) terisi, nilainya sama dengan env Vercel `GOOGLE_SCRIPT_SECRET`.
 3. Pastikan env database rekrutmen Production menunjuk ke database produksi.
 
 **Pemasangan:**

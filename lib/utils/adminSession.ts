@@ -74,8 +74,7 @@ export function readAdminUser(request: { cookies: { get(name: string): { value: 
   return parts.length === 3 && verifyAdminToken(token) ? Buffer.from(parts[1], "base64url").toString() : "";
 }
 
-export function isAdminRequest(request: {
-  cookies: { get(name: string): { value: string } | undefined };
-}): boolean {
-  return verifyAdminToken(request.cookies.get(ADMIN_COOKIE_NAME)?.value ?? "");
+/** Sesi lama tanpa identitas (termasuk yang dibuat sebelum aktivasi) ditolak: admin harus login ulang. */
+export function isAdminRequest(request: { cookies: { get(name: string): { value: string } | undefined } }): boolean {
+  return readAdminUser(request) !== "";
 }

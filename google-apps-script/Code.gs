@@ -31,6 +31,11 @@ function getSheet(name) {
   return sheet;
 }
 
+/** Teks dari luar tidak boleh menjadi rumus Sheets (rumus bisa membaca sheet lain, termasuk AdminUsers). */
+function safeCell_(value) {
+  return typeof value === "string" && /^[=+\-@]/.test(value) ? "'" + value : value;
+}
+
 function ensureSheet(name, headers) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(name);
@@ -198,7 +203,7 @@ function saveAssessment(record) {
     "",
     "",
     JSON.stringify(record)
-  ]);
+  ].map(safeCell_));
 
   return {
     success: true,
@@ -312,7 +317,7 @@ function deleteCandidates(candidateIds, deletedBy) {
       const rowIndex = i + 1;
       sheet.getRange(rowIndex, deletedCol + 1).setValue(true);
       sheet.getRange(rowIndex, deletedAtCol + 1).setValue(new Date().toISOString());
-      sheet.getRange(rowIndex, deletedByCol + 1).setValue(deletedBy || "admin");
+      sheet.getRange(rowIndex, deletedByCol + 1).setValue(safeCell_(deletedBy || "admin"));
       count++;
     }
   }
@@ -352,12 +357,12 @@ function updateSetting(key, value) {
 
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === key) {
-      sheet.getRange(i + 1, 2).setValue(value || "");
+      sheet.getRange(i + 1, 2).setValue(safeCell_(value || ""));
       return { success: true };
     }
   }
 
-  sheet.appendRow([key, value || ""]);
+  sheet.appendRow([key, value || ""].map(safeCell_));
   return { success: true };
 }
 
@@ -476,7 +481,7 @@ function addAdminUser(username, password, role, actor) {
   }
 
   const now = new Date().toISOString();
-  sheet.appendRow([username, password, role, true, now, now]);
+  sheet.appendRow([username, password, role, true, now, now].map(safeCell_));
 
   return { success: true };
 }
@@ -508,7 +513,7 @@ function updateAdminUser(username, password, active, role, actor) {
     if (String(data[i][usernameCol]).toLowerCase() === username.toLowerCase()) {
       const rowIndex = i + 1;
 
-      if (password) sheet.getRange(rowIndex, passwordCol + 1).setValue(password);
+      if (password) sheet.getRange(rowIndex, passwordCol + 1).setValue(safeCell_(password));
       if (typeof active === "boolean") sheet.getRange(rowIndex, activeCol + 1).setValue(active);
       if (role) sheet.getRange(rowIndex, roleCol + 1).setValue(role);
 
