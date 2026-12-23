@@ -80,8 +80,11 @@ isinya; paket Free membatasi 2 project aktif dan ERP2 + gpis sudah aktif.
 Di antara langkah 6 dan 7, aplikasi lama tidak bisa menambah/mengubah akun admin; tes kandidat tetap jalan.
 
 ## Rollback
+- **Sebelum rollback aplikasi:** tunggu atau cabut undangan yang sedang dikerjakan (versi lama tidak punya rute submit
+  manual). Lalu muat ulang dashboard berulang (5 salinan per muat) sampai query ini di database HR2 bernilai 0:
+  `select count(*) from hr2_manual_results where sheet_synced_at is null and deleted_at is null;`
 - **Aplikasi:** Vercel "Instant Rollback". **Tabel HR2 dibiarkan**; datanya sumber utama hasil manual. Aplikasi versi lama
-  hanya menampilkan salinan yang sudah masuk Sheets, jadi buka dashboard dulu agar salinan tertunda terisi.
+  hanya menampilkan salinan yang sudah masuk Sheets.
 - **Apps Script:** pilih versi sebelumnya. Versi lama menghidupkan lagi akun bawaan dan menerima secret kosong, jadi
   password dan secret harus tetap terisi kuat.
 - **Skema:** `supabase/hr2_manual_access_rollback.sql` hanya untuk pemasangan kosong (menolak bila ada hasil).

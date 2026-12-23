@@ -127,6 +127,7 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   if (SHOTS) await admin.screenshot({ path: SHOTS + "/hrga-undangan.png", fullPage: true });
   const listed = (await api(admin.request, "/api/admin/invitations", undefined, "get")).body.invitations;
   inv[2].id = listed[0].id;
+  rec("Daftar undangan: terbaru di urutan pertama", (await admin.locator("table tbody tr").first().innerText()).includes("Peserta 2") && listed[0].fullName === "Peserta 2");
   const stored = own("select coalesce(json_agg(i), '[]') from hr2_manual_invitations i");
   rec("Kode akses tidak tersimpan/terdaftar dalam bentuk asli", stored.includes(inv[2].id) && !stored.includes(inv[2].code) && !JSON.stringify(listed).includes(inv[2].code));
   for (const [n, level] of [[1, 1], [3, 3], [4, 1], [5, 1], [6, 2]]) {

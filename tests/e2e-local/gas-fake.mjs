@@ -54,7 +54,7 @@ export function loadGas(secret = "local-secret") {
   }
   const post = (body) => {
     const outer = locks.manual;
-    locks.manual = /Invitation/.test(body.action);
+    locks.manual = /Invitation|copyManual/.test(body.action);
     try {
       return JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ secret, ...body }) } }));
     } finally {

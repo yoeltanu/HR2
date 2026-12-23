@@ -28,7 +28,7 @@ export default function InvitationsPage() {
       const res = await fetch("/api/admin/invitations", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !data.success) return setError(data.message || "Gagal memuat undangan.");
-      setRows([...data.invitations].reverse());
+      setRows(data.invitations); // sudah terbaru dulu
     } catch {
       setError("Tidak bisa terhubung ke server.");
     }
