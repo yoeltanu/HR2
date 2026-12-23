@@ -148,7 +148,8 @@ test("tidak ada penulisan yang menjadi rumus Sheets (setting, password, data kan
 });
 
 test("export CSV tidak membawa rumus ke Excel; angka tidak berubah", () => {
-  assert.equal(rowsToCsv([{ a: "=1+1", b: "@x", c: -5, d: "biasa" }]), '"a","b","c","d"\n"'=1+1","'@x","-5","biasa"');
+  const [, row] = rowsToCsv([{ a: "=1+1", b: "@x", c: -5, d: "biasa" }]).split("\n");
+  assert.equal(row, `"'=1+1","'@x","-5","biasa"`);
 });
 
 test("asal hasil: manual, ERP, dan data lama", () => {
