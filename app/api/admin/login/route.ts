@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(NOT_CONFIGURED, { status: 503 });
   }
 
-  if (username === "admin" && password === fallbackPassword) {
+  if (username === "admin" && password === fallbackPassword && password !== "admin123") {
     return createAdminSessionResponse({
       success: true,
       user: {

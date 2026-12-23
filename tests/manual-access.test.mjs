@@ -3,33 +3,47 @@ import assert from "node:assert/strict";
 import { loadGas } from "./e2e-local/gas-fake.mjs";
 
 process.env.GOOGLE_SCRIPT_SECRET = "s";
-const { createAdminToken, createInvitationToken, readInvitationToken, verifyAdminToken } = await import("../lib/utils/adminSession.ts");
+const { createAdminToken, createInvitationToken, readInvitationToken, verifyAdminToken, readAdminUser } = await import("../lib/utils/adminSession.ts");
 
+const newGas = () => {
+  const gas = loadGas();
+  gas.addUser("hr", "pw-hr", "hrga");
+  return gas;
+};
 const create = (gas, id, deadlineMs) =>
-  gas.post({ action: "createInvitation", codeHash: `h-${id}`, invitation: { id, fullName: "P", whatsapp: `62855${id}`, positionApplied: "X", level: 1, deadlineAt: new Date(Date.now() + deadlineMs).toISOString() } });
+  gas.post({ action: "createInvitation", actor: "hr", codeHash: `h-${id}`, invitation: { id, fullName: "P", whatsapp: `62855${id}`, positionApplied: "X", level: 1, deadlineAt: new Date(Date.now() + deadlineMs).toISOString() } });
 const submit = (gas, id) => gas.post({ action: "submitInvitation", id, record: { candidate: { fullName: "P" }, combined: {} } });
 
-test("batas waktu: toleransi 5 menit saat submit, lewat itu ditolak tanpa hasil", () => {
-  const gas = loadGas();
-  create(gas, "a", -60_000);
-  create(gas, "b", -6 * 60_000);
-  assert.equal(submit(gas, "a").success, true);
-  assert.equal(submit(gas, "b").code, "expired");
+test("batas waktu tanpa toleransi: lewat sedikit pun ditolak; hasil yang sudah tersimpan tetap dikembalikan", async () => {
+  const gas = newGas();
+  create(gas, "a", -1000);
+  assert.equal(submit(gas, "a").code, "expired");
+  create(gas, "b", 300);
+  assert.equal(submit(gas, "b").success, true);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(submit(gas, "b").already, true);
   assert.equal(gas.table("Candidates").length, 1);
 });
 
+test("antre lock tidak membuat submit tepat waktu dianggap terlambat", () => {
+  const gas = newGas();
+  create(gas, "a", 100);
+  gas.hooks.beforeWrite = () => { const until = Date.now() + 200; while (Date.now() < until); };
+  assert.equal(submit(gas, "a").success, true);
+});
+
 test("hasil dihapus dari dashboard lalu submit ulang: tidak ada baris baru", () => {
-  const gas = loadGas();
+  const gas = newGas();
   create(gas, "a", 60_000);
   submit(gas, "a");
   gas.post({ action: "deleteCandidates", candidateIds: ["MAN-a"] });
   assert.equal(submit(gas, "a").already, true);
   assert.equal(gas.table("Candidates").length, 1);
-  assert.equal(gas.post({ action: "revokeInvitation", id: "a" }).code, "used");
+  assert.equal(gas.post({ action: "revokeInvitation", actor: "hr", id: "a" }).code, "used");
 });
 
 test("tulis hasil berhasil tetapi status belum tertandai: retry memakai hasil yang sama", () => {
-  const gas = loadGas();
+  const gas = newGas();
   create(gas, "a", 60_000);
   gas.post({ action: "submitAssessment", record: { candidate_id: "MAN-a", candidate: {} } });
   assert.equal(submit(gas, "a").already, true);
@@ -37,18 +51,94 @@ test("tulis hasil berhasil tetapi status belum tertandai: retry memakai hasil ya
   assert.equal(gas.table("Candidates").length, 1);
 });
 
-test("undangan baru untuk nomor sama ditahan selama undangan lama masih bisa submit (toleransi)", () => {
-  const gas = loadGas();
-  create(gas, "a", -60_000);
-  const again = gas.post({ action: "createInvitation", codeHash: "h2", invitation: { id: "a2", whatsapp: "62855a", deadlineAt: new Date(Date.now() + 60_000).toISOString() } });
-  assert.equal(again.code, "duplicate_active");
+test("secret belum dikonfigurasi: semua permintaan ditolak, termasuk secret kosong", () => {
+  const gas = loadGas("");
+  for (const secret of ["", "apa-saja", undefined]) {
+    assert.equal(gas.post({ action: "submitAssessment", secret, record: { candidate: {} } }).message, "Unauthorized");
+    assert.equal(gas.post({ action: "listInvitations", secret }).message, "Unauthorized");
+    assert.equal(gas.get({ action: "getCandidates", secret }).message, "Unauthorized");
+  }
+  assert.equal(gas.table("Candidates").length, 0);
 });
 
 test("secret salah ditolak dan lock selalu dilepas", () => {
-  const gas = loadGas();
-  assert.equal(gas.post({ action: "listInvitations", secret: "lain" }).success, false);
+  const gas = newGas();
+  assert.equal(gas.post({ action: "listInvitations", actor: "hr", secret: "lain" }).success, false);
   assert.equal(submit(gas, "tidak-ada").code, "not_found");
   assert.equal(gas.locks.held, false);
+});
+
+test("tidak ada akun bawaan; admin123 tidak bisa login atau dibuat", () => {
+  const gas = loadGas();
+  const login = (username, password) => gas.post({ action: "loginAdmin", username, password }).success;
+  assert.equal(login("admin", "admin123"), false);
+  gas.get({ action: "getAdminUsers", secret: "local-secret" });
+  assert.equal(gas.table("AdminUsers").length, 0);
+  gas.addUser("admin", "admin123", "superadmin");
+  assert.equal(login("admin", "admin123"), false);
+  gas.addUser("bos", "kuat-sekali", "superadmin");
+  assert.equal(gas.post({ action: "addAdminUser", actor: "bos", username: "x", password: "admin123", role: "admin" }).success, false);
+  assert.equal(gas.post({ action: "updateAdminUser", actor: "bos", username: "bos", password: "admin123" }).success, false);
+});
+
+test("kelola undangan hanya hrga/superadmin aktif; admin biasa tidak bisa menaikkan role sendiri", () => {
+  const gas = newGas();
+  gas.addUser("staf", "pw-staf", "admin");
+  gas.addUser("lama", "pw", "hrga", false);
+  gas.addUser("bos", "pw-bos", "superadmin");
+  for (const actor of [undefined, "", "staf", "lama", "tidak-ada"]) {
+    for (const action of ["createInvitation", "listInvitations", "revokeInvitation", "checkInvitationManager"]) {
+      assert.equal(gas.post({ action, actor, id: "a", invitation: { id: "z" }, codeHash: "h" }).code, "forbidden", `${actor}/${action}`);
+    }
+  }
+  const update = (actor, body) => gas.post({ action: "updateAdminUser", actor, ...body }).success;
+  assert.equal(update("staf", { username: "staf", role: "hrga" }), false);
+  assert.equal(update("staf", { username: "hr", password: "bajak-akun" }), false);
+  assert.equal(gas.post({ action: "addAdminUser", actor: "staf", username: "n", password: "pw-baru", role: "hrga" }).success, false);
+  assert.equal(update("staf", { username: "staf", password: "pw-staf-baru" }), true);
+  assert.equal(update("bos", { username: "staf", role: "hrga" }), true);
+  assert.equal(gas.post({ action: "checkInvitationManager", actor: "staf" }).success, true);
+});
+
+test("penguncian: permintaan yang menyela saat penulisan ditahan lock; satu hasil; tidak ada tulisan tanpa lock", () => {
+  const gas = newGas();
+  create(gas, "a", 60_000);
+  const intruders = [];
+  gas.hooks.beforeWrite = () => {
+    gas.hooks.beforeWrite = null;
+    intruders.push(submit(gas, "a"), create(gas, "a2", 60_000));
+  };
+  assert.equal(submit(gas, "a").success, true);
+  assert.equal(intruders.length, 2);
+  assert.ok(intruders.every((r) => r.success === false));
+  assert.equal(gas.table("Candidates").length, 1);
+  assert.equal(gas.table("ManualInvitations").length, 1);
+  gas.post({ action: "revokeInvitation", actor: "hr", id: "a" });
+  assert.equal(gas.locks.unlockedWrites, 0);
+});
+
+test("gagal di tengah penulisan: retry memulihkan tanpa hasil ganda", () => {
+  for (const failingSheet of ["Candidates", "ManualInvitations"]) {
+    const gas = newGas();
+    create(gas, "a", 60_000);
+    gas.hooks.beforeWrite = (name) => { if (name === failingSheet) throw new Error("kuota habis"); };
+    assert.equal(submit(gas, "a").success, false);
+    assert.equal(gas.locks.held, false);
+    gas.hooks.beforeWrite = null;
+    assert.equal(submit(gas, "a").success, true);
+    assert.equal(gas.table("Candidates").length, 1, failingSheet);
+    assert.equal(gas.post({ action: "getInvitation", id: "a" }).invitation.status, "used");
+  }
+});
+
+test("asal hasil: manual, ERP, dan data lama", () => {
+  const gas = newGas();
+  create(gas, "a", 60_000);
+  submit(gas, "a");
+  gas.post({ action: "submitAssessment", record: { candidate_id: "CAND-1", candidate: { assignmentId: "x" } } });
+  gas.post({ action: "submitAssessment", record: { candidate_id: "CAND-2", candidate: {} } });
+  const rows = gas.get({ action: "getCandidates", secret: "local-secret" }).candidates;
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.candidate_id, r.result_source])), { "MAN-a": "manual", "CAND-1": "erp", "CAND-2": "lama" });
 });
 
 test("token peserta dan token admin tidak bisa saling dipakai", () => {
@@ -57,4 +147,11 @@ test("token peserta dan token admin tidak bisa saling dipakai", () => {
   assert.equal(readInvitationToken(token.replace("abc", "abd")), "");
   assert.equal(verifyAdminToken(token), false);
   assert.equal(readInvitationToken(createAdminToken()), "");
+  const request = (value) => ({ cookies: { get: () => ({ value }) } });
+  const session = createAdminToken(Date.now(), "hr");
+  assert.equal(verifyAdminToken(session), true);
+  assert.equal(readAdminUser(request(session)), "hr");
+  const [ts, , sig] = session.split(".");
+  assert.equal(verifyAdminToken(`${ts}.${Buffer.from("bos").toString("base64url")}.${sig}`), false);
+  assert.equal(readAdminUser(request(createAdminToken())), "");
 });

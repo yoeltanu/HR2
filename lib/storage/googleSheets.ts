@@ -260,6 +260,7 @@ export async function addAdminUserToGoogleSheets(payload: {
   username: string;
   password: string;
   role: string;
+  actor: string;
 }) {
   const config = getConfig();
 
@@ -282,6 +283,7 @@ export async function updateAdminUserToGoogleSheets(payload: {
   password?: string;
   active?: boolean;
   role?: string;
+  actor: string;
 }) {
   const config = getConfig();
 

@@ -2,19 +2,27 @@
 // Semua perubahan status dan penulisan hasil berjalan di dalam ScriptLock: satu undangan = satu hasil.
 const INVITATIONS_SHEET = "ManualInvitations";
 const INVITATIONS_HEADERS = ["id", "code_hash", "data_json"];
-const SUBMIT_GRACE_MS = 5 * 60 * 1000;
+const MANAGER_ROLES = ["hrga", "superadmin"];
 
 function handleManualAction(action, body) {
+  // Dicatat sebelum menunggu lock: antrean tidak boleh membuat submit tepat waktu dianggap terlambat.
+  const receivedAt = Date.now();
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     let out;
-    if (action === "createInvitation") out = createInvitation_(body.invitation, body.codeHash);
+    // Kelola undangan hanya untuk administrator HRGA, diperiksa di sini (server terakhir) pada setiap permintaan.
+    if (/^(create|list|revoke|check)Invitation/.test(action)) {
+      const by = activeAdmin_(body.actor);
+      if (!by || MANAGER_ROLES.indexOf(by.role) === -1) return fail_("forbidden");
+    }
+    if (action === "checkInvitationManager") out = { success: true };
+    else if (action === "createInvitation") out = createInvitation_(body.invitation, body.codeHash);
     else if (action === "listInvitations") out = listInvitations_();
     else if (action === "revokeInvitation") out = revokeInvitation_(body.id);
     else if (action === "findInvitation") out = findInvitation_(body.codeHash, body.whatsapp);
     else if (action === "getInvitation") out = getInvitation_(body.id);
-    else if (action === "submitInvitation") out = submitInvitation_(body.id, body.record);
+    else if (action === "submitInvitation") out = submitInvitation_(body.id, body.record, receivedAt);
     else return { success: false, message: "Unknown action: " + action };
     SpreadsheetApp.flush();
     return out;
@@ -52,7 +60,7 @@ function createInvitation_(invitation, codeHash) {
   const store = invitationRows_();
   const duplicate = store.rows.some(function(r) {
     return r.inv.whatsapp === invitation.whatsapp && r.inv.status === "active" &&
-      Date.parse(r.inv.deadlineAt) + SUBMIT_GRACE_MS > Date.now();
+      Date.parse(r.inv.deadlineAt) > Date.now();
   });
   if (duplicate) return fail_("duplicate_active");
   invitation.fullName = cleanText_(invitation.fullName);
@@ -117,7 +125,7 @@ function markUsed_(store, found, candidateId) {
   saveInvitation_(store.sheet, found.row, found.inv);
 }
 
-function submitInvitation_(id, record) {
+function submitInvitation_(id, record, receivedAt) {
   const store = invitationRows_();
   const found = findRow_(store, function(r) { return r.inv.id === id; });
   if (!found) return fail_("not_found");
@@ -129,7 +137,7 @@ function submitInvitation_(id, record) {
     return { success: true, already: true, record: stored };
   }
   if (found.inv.status !== "active") return fail_(found.inv.status === "revoked" ? "revoked" : "inconsistent");
-  if (Date.now() > Date.parse(found.inv.deadlineAt) + SUBMIT_GRACE_MS) return fail_("expired");
+  if (receivedAt > Date.parse(found.inv.deadlineAt)) return fail_("expired");
   if (!record || !record.candidate) return fail_("invalid");
 
   record.candidate_id = candidateId;

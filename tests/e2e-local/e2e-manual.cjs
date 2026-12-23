@@ -51,6 +51,9 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
 
 (async () => {
   const browser = await chromium.launch();
+  // Satu baris "data lama" (hasil tanpa penugasan ERP, dari alur sebelum login ERP wajib).
+  await fetch(GAS, { method: "POST", body: JSON.stringify({ action: "submitAssessment", secret: "local-secret", record: {
+    candidate_id: "CAND-LAMA", created_at: new Date().toISOString(), candidate: { fullName: "Data Lama", whatsapp: "0800" }, disc: {}, iq: {}, combined: {} } }) });
   const erpBefore = erpSnapshot();
   const historyBefore = JSON.stringify((await gasRows()).map((r) => r.row));
   const writesBefore = (await (await toggle("/__writes")).json()).length;
@@ -63,8 +66,20 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
     && (await api(anon.request, "/api/admin/invitations", invite(1))).status === 401
     && (await api(anon.request, "/api/admin/invitations", { id: "x" }, "patch")).status === 401);
   await admin.goto(B + "/admin/login");
-  const login = await api(admin.request, "/api/admin/login", { username: "admin", password: "admin123" });
-  rec("Login admin (stub Apps Script)", login.status === 200);
+  rec("Akun bawaan admin/admin123 tidak bisa login", (await api(anon.request, "/api/admin/login", { username: "admin", password: "admin123" })).status === 401);
+  const staff = await newPage(browser);
+  await api(staff.request, "/api/admin/login", { username: "staf", password: "rahasia-staf-uji" });
+  const denied = [
+    await api(staff.request, "/api/admin/invitations", invite(9)),
+    await api(staff.request, "/api/admin/invitations", invite(9, { whatsapp: "081300000001" })),
+    await api(staff.request, "/api/admin/invitations", undefined, "get"),
+    await api(staff.request, "/api/admin/invitations", { id: "x" }, "patch")
+  ];
+  rec("Admin non-HRGA: buat/daftar/cabut ditolak, tanpa bocoran status ERP", denied.every((r) => r.status === 403));
+  const escalate = await api(staff.request, "/api/admin/users", { action: "update", username: "staf", role: "hrga" });
+  rec("Admin non-HRGA tidak bisa menaikkan role sendiri", escalate.body.success === false);
+  const login = await api(admin.request, "/api/admin/login", { username: "hrga1", password: "rahasia-hrga-uji" });
+  rec("Login admin HRGA", login.status === 200);
   await admin.context().addCookies([{ name: "hr_admin_ui", value: "1", url: B }]);
   const post = (data) => api(admin.request, "/api/admin/invitations", data);
 
@@ -230,6 +245,16 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   const names = await admin.locator("body").innerText();
   rec("Dashboard HRGA menampilkan hasil manual dan hasil ERP", ["Peserta 1", "Peserta 2", "Peserta 3", "Peserta 6", "Kandidat Satu"].every((n) => names.includes(n)));
   if (SHOTS) await admin.screenshot({ path: SHOTS + "/hrga-dashboard.png", fullPage: true });
+  const filter = admin.getByLabel("Filter sumber hasil");
+  const visible = async () => (await admin.locator("table tbody").innerText());
+  const expectations = [["manual", "Peserta 1", "Kandidat Satu"], ["erp", "Kandidat Satu", "Peserta 1"], ["lama", "Data Lama", "Kandidat Satu"]];
+  for (const [value, shown, hidden] of expectations) {
+    await filter.selectOption(value);
+    const text = (await visible()).replace(/\s+/g, " ");
+    rec(`Filter sumber "${value}"`, text.includes(shown) && !text.includes(hidden) && (value === "manual" || !text.includes("Peserta")));
+    if (SHOTS && value === "manual") await admin.screenshot({ path: SHOTS + "/hrga-filter-manual.png", fullPage: true });
+  }
+  await filter.selectOption("");
   await admin.goto(B + "/admin/candidate/MAN-" + inv[2].id);
   await admin.getByText("Undangan manual").first().waitFor({ timeout: 15000 }).catch(() => {});
   rec("Detail hasil manual terbuka", (await admin.getByText("Undangan manual").count()) > 0);

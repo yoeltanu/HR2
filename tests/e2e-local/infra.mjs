@@ -4,6 +4,10 @@ const PGRST = "http://localhost:3399";
 let failResults = false, erpDown = false, gasDown = false;
 const erpWrites = [];
 const gas = loadGas();
+gas.addUser("hrga1", "rahasia-hrga-uji", "hrga");
+gas.addUser("staf", "rahasia-staf-uji", "admin");
+gas.addUser("bos", "rahasia-bos-uji", "superadmin");
+gas.addUser("admin", "admin123", "superadmin"); // akun bawaan lama yang sudah terlanjur ada
 // Proxy /rest/v1 -> PostgREST (meniru Supabase) + saklar gangguan
 http.createServer((req, res) => {
   if (req.url.startsWith("/__fail")) { failResults = req.url.includes("on=1"); res.end("ok"); return; }

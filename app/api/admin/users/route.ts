@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest } from "@/lib/utils/adminSession";
+import { isAdminRequest, readAdminUser } from "@/lib/utils/adminSession";
 import {
   addAdminUserToGoogleSheets,
   getAdminUsersFromGoogleSheets,
@@ -44,11 +44,17 @@ export async function POST(request: NextRequest) {
     }, { status: 400 });
   }
 
+  const actor = readAdminUser(request);
+  if (!actor) {
+    return NextResponse.json({ success: false, message: "Silakan login ulang." }, { status: 401 });
+  }
+
   if (body.action === "add") {
     const data = await addAdminUserToGoogleSheets({
       username: String(body.username || ""),
       password: String(body.password || ""),
-      role: String(body.role || "admin")
+      role: String(body.role || "admin"),
+      actor
     });
 
     return NextResponse.json(data);
@@ -59,7 +65,8 @@ export async function POST(request: NextRequest) {
       username: String(body.username || ""),
       password: body.password ? String(body.password) : "",
       active: typeof body.active === "boolean" ? body.active : undefined,
-      role: body.role ? String(body.role) : undefined
+      role: body.role ? String(body.role) : undefined,
+      actor
     });
 
     return NextResponse.json(data);

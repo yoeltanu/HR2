@@ -41,10 +41,12 @@ export function hasAdminSecret(): boolean {
   return getSecret().length > 0;
 }
 
-export function createAdminToken(now: number = Date.now()): string {
+/** Format: `waktu.sig` atau, bila ada identitas, `waktu.username(base64url).sig`. */
+export function createAdminToken(now: number = Date.now(), username = ""): string {
   const secret = getSecret();
   if (!secret) throw new Error("Secret admin belum dikonfigurasi.");
-  return `${now}.${sign(secret, String(now))}`;
+  const payload = username ? `${now}.${Buffer.from(username).toString("base64url")}` : String(now);
+  return `${payload}.${sign(secret, payload)}`;
 }
 
 export function verifyAdminToken(token: string, now: number = Date.now()): boolean {
@@ -52,17 +54,24 @@ export function verifyAdminToken(token: string, now: number = Date.now()): boole
   if (!secret || !token) return false;
 
   const parts = token.split(".");
-  if (parts.length !== 2 || !/^\d+$/.test(parts[0])) return false;
+  if ((parts.length !== 2 && parts.length !== 3) || !/^\d+$/.test(parts[0])) return false;
 
   const issuedAt = Number(parts[0]);
   if (issuedAt - now > MAX_CLOCK_SKEW_MS) return false;
   if (now - issuedAt > MAX_AGE_MS) return false;
 
-  const expected = Buffer.from(sign(secret, parts[0]));
-  const actual = Buffer.from(parts[1]);
+  const actual = Buffer.from(parts.pop() as string);
+  const expected = Buffer.from(sign(secret, parts.join(".")));
   if (expected.length !== actual.length) return false;
 
   return timingSafeEqual(expected, actual);
+}
+
+/** Username pemilik sesi yang sah; "" bila tidak sah atau sesi lama tanpa identitas (harus login ulang). */
+export function readAdminUser(request: { cookies: { get(name: string): { value: string } | undefined } }): string {
+  const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value ?? "";
+  const parts = token.split(".");
+  return parts.length === 3 && verifyAdminToken(token) ? Buffer.from(parts[1], "base64url").toString() : "";
 }
 
 export function isAdminRequest(request: {

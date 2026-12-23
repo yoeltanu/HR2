@@ -1,6 +1,6 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest } from "@/lib/utils/adminSession";
+import { readAdminUser } from "@/lib/utils/adminSession";
 import { normalizePhone } from "@/lib/utils/phone";
 import { isRegisteredInErp, isSupabaseConfigured } from "@/lib/storage/supabaseResults";
 import { MANUAL_UNAVAILABLE_MESSAGE, callManual } from "@/lib/storage/manualInvitations";
@@ -10,15 +10,20 @@ const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const fail = (status: number, message: string) => NextResponse.json({ success: false, message }, { status });
 
+const RELOGIN = "Silakan login ulang.";
+const FORBIDDEN = "Hanya administrator HRGA yang boleh mengelola undangan.";
+
 function unavailable(error: unknown) {
   console.error("[api/admin/invitations]", error instanceof Error ? error.message : error);
   return fail(503, MANUAL_UNAVAILABLE_MESSAGE);
 }
 
 export async function GET(request: NextRequest) {
-  if (!isAdminRequest(request)) return fail(401, "Unauthorized");
+  const actor = readAdminUser(request);
+  if (!actor) return fail(401, RELOGIN);
   try {
-    const data = await callManual("listInvitations");
+    const data = await callManual("listInvitations", { actor });
+    if (data.code === "forbidden") return fail(403, FORBIDDEN);
     if (!Array.isArray(data.invitations)) return fail(503, MANUAL_UNAVAILABLE_MESSAGE);
     return NextResponse.json({ success: true, invitations: data.invitations });
   } catch (error) {
@@ -27,7 +32,15 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!isAdminRequest(request)) return fail(401, "Unauthorized");
+  const actor = readAdminUser(request);
+  if (!actor) return fail(401, RELOGIN);
+  // Periksa wewenang sebelum menyentuh ERP, agar admin lain tidak bisa memakai form ini untuk menanyakan data ERP.
+  try {
+    const allowed = await callManual("checkInvitationManager", { actor });
+    if (!allowed.success) return fail(403, FORBIDDEN);
+  } catch (error) {
+    return unavailable(error);
+  }
 
   const body = await request.json().catch(() => null);
   const fullName = String(body?.fullName ?? "").trim();
@@ -59,6 +72,7 @@ export async function POST(request: NextRequest) {
   const code = Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
   try {
     const data = await callManual("createInvitation", {
+      actor,
       codeHash: createHash("sha256").update(code).digest("hex"),
       invitation: {
         id: randomUUID(),
@@ -71,6 +85,7 @@ export async function POST(request: NextRequest) {
         createdAt: new Date().toISOString()
       }
     });
+    if (data.code === "forbidden") return fail(403, FORBIDDEN);
     if (data.code === "duplicate_active") {
       return fail(409, "Nomor ini masih punya undangan aktif. Cabut undangan lama sebelum membuat yang baru.");
     }
@@ -84,11 +99,13 @@ export async function POST(request: NextRequest) {
 
 /** Cabut undangan. */
 export async function PATCH(request: NextRequest) {
-  if (!isAdminRequest(request)) return fail(401, "Unauthorized");
+  const actor = readAdminUser(request);
+  if (!actor) return fail(401, RELOGIN);
   const body = await request.json().catch(() => null);
   if (!body?.id) return fail(400, "id wajib diisi.");
   try {
-    const data = await callManual("revokeInvitation", { id: String(body.id) });
+    const data = await callManual("revokeInvitation", { actor, id: String(body.id) });
+    if (data.code === "forbidden") return fail(403, FORBIDDEN);
     if (data.code === "used") return fail(409, "Undangan sudah dipakai (hasil sudah masuk), tidak bisa dicabut.");
     if (data.code === "not_found") return fail(404, "Undangan tidak ditemukan.");
     if (!data.success) return fail(503, MANUAL_UNAVAILABLE_MESSAGE);

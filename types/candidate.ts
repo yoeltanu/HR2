@@ -21,6 +21,8 @@ export interface CandidateInfo {
 }
 
 export interface CandidateSummaryRow {
+  /** Asal hasil dari Apps Script: "erp" | "manual" | "lama". */
+  result_source?: "erp" | "manual" | "lama";
   candidate_id: string;
   created_at: string;
   full_name: string;

@@ -8,14 +8,15 @@ Untuk uji coba, pakai data percobaan milik tim sendiri (nomor dan email staf), b
 hasil uji dari Dashboard dengan **Hapus Terpilih**.
 
 ## A. Membuat undangan
-1. Buka halaman admin, login seperti biasa, lalu klik menu **Undangan Manual**.
+1. Login memakai akun admin **berperan HRGA** (atau superadmin), lalu klik menu **Undangan Manual**. Bila sebelumnya
+   sudah login, logout dulu. Akun admin lain akan ditolak; minta superadmin mengatur peran Anda di **Admin Users**.
 2. Isi nama, nomor WhatsApp, email, posisi, level tes, dan batas waktu.
 3. Klik **Buat undangan**. Sistem mengecek ERP lebih dulu.
 4. Klik **Kirim via WhatsApp** atau **Salin pesan**. **Kode hanya tampil sekali.** Bila hilang: cabut undangan, buat baru.
 
 **Batas waktu** adalah batas terakhir tes harus **terkirim**, bukan batas mulai. Beri waktu cukup (lama tes 20–40 menit
-ditambah DISC). Sistem memberi toleransi 5 menit untuk gangguan jaringan; undangan pengganti untuk nomor yang sama
-baru bisa dibuat setelah toleransi itu lewat, atau setelah undangan lama dicabut.
+ditambah DISC). **Tidak ada toleransi:** kiriman yang tiba setelah batas waktu ditolak, termasuk bila terlambat karena
+koneksi putus. Bila itu terjadi, buat undangan baru.
 
 ## B. Peserta mengerjakan
 1. Buka alamat tes dari pesan, klik **Punya kode akses dari HR? Klik di sini**.
@@ -24,7 +25,8 @@ baru bisa dibuat setelah toleransi itu lewat, atau setelah undangan lama dicabut
    Gunakan perangkat dan browser yang sama.
 
 ## C. Melihat hasil
-Menu **Dashboard**. Hasil manual tampil bersama hasil lain; di **Detail**, kolom Sumber berisi "Undangan manual".
+Menu **Dashboard**. Pilih filter sumber **ERP**, **Manual**, atau **Data lama** (hasil sebelum login ERP diwajibkan).
+Di **Detail** hasil manual, kolom Sumber berisi "Undangan manual".
 Hasil manual **tidak** masuk ke ERP.
 
 ## D. Mencabut undangan
@@ -44,6 +46,11 @@ Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 - [ ] Kode yang salah, dicabut, atau lewat batas waktu **ditolak**.
 - [ ] Login dengan kode yang sudah dipakai **ditolak**.
 - [ ] Satu kandidat ERP masih bisa login dan mengirim tes seperti biasa.
+- [ ] Akun admin biasa **tidak bisa** membuat, melihat, atau mencabut undangan.
+- [ ] `admin` / `admin123` **tidak bisa** login.
+- [ ] Filter ERP, Manual, dan Data lama menampilkan hasil yang benar.
+- [ ] Buka sheet `ManualInvitations` dan `Candidates`: nama, nomor, dan posisi tersimpan sebagai teks, tanpa baris ganda.
+- [ ] Tekan **Submit Final** dua kali cepat (atau di dua tab): tetap satu hasil.
 
 ## Arti pesan yang mungkin muncul
 | Pesan | Tindakan |
@@ -51,6 +58,8 @@ Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 | Kandidat sudah terdaftar di ERP | Tugaskan tes dari ERP. |
 | Status ERP tidak dapat diverifikasi, undangan ditahan | Coba lagi nanti. Jangan diakali dengan nomor lain. |
 | Nomor ini masih punya undangan aktif | Cabut yang lama dulu. |
+| Hanya administrator HRGA yang boleh mengelola undangan | Minta superadmin mengatur peran akun Anda. |
+| Silakan login ulang | Logout, lalu login lagi. |
 | Layanan login manual belum tersedia | Hubungi developer (Apps Script belum dipasang/diperbarui). |
 | Ada pengerjaan lain yang belum selesai di perangkat ini | Pakai perangkat atau jendela privat lain. |
 

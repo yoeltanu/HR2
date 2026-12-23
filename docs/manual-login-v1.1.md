@@ -1,6 +1,8 @@
 # Login manual psikotes v1.1 — desain, DoD, rollback
 
 Risiko: **L4** (jalur autentikasi baru). Acuan: 10 kebutuhan bisnis yang disetujui (diringkas di bawah).
+Dokumen Blueprint v1.1 yang asli **belum tersedia** bagi pelaksana, sehingga pencocokan terhadapnya belum dilakukan.
+Penyimpanan utama di Google Sheets **menunggu konfirmasi Owner**; tidak ada database baru yang dibuat.
 
 ## Kebutuhan
 1. Login manual hanya untuk kandidat eksternal yang belum terdaftar di ERP. 2. Kandidat ERP wajib jalur ERP.
@@ -21,10 +23,17 @@ mati (selama layanan manual sehat); HRGA mencabut bila kemudian ternyata terdaft
 - **Sesi:** token `idUndangan.HMAC("manual:"+id)`; bukan sesi admin.
 - **Submit:** rute terpisah `/api/manual/submit`; identitas, posisi, level diambil dari undangan. Apps Script, di dalam
   `LockService`: hasil `MAN-<id>` sudah ada → kembalikan hasil tersimpan; selain itu cek status dan batas waktu
-  (toleransi 5 menit untuk jaringan), lalu tulis. Batas waktu = batas terakhir submit.
+  (tanpa toleransi; waktu dicatat saat permintaan diterima, sebelum antre lock), lalu tulis. Batas waktu = batas terakhir submit.
 - **Draft:** draft manual diberi `invitationId`; tidak pernah dimigrasi ke penugasan ERP; login manual tidak menimpa draft orang lain.
-- **HRGA:** halaman `/admin/invitations` (buat, daftar, cabut), memakai sesi admin existing.
-- Tidak berubah: algoritma skor, rute dan alur submit ERP, dependency, permission, skema database.
+- **HRGA:** halaman `/admin/invitations` (buat, daftar, cabut). Hanya akun aktif berperan `hrga` atau `superadmin`;
+  Apps Script memeriksanya dari sheet `AdminUsers` pada setiap permintaan (pencabutan akun berlaku seketika).
+  Sesi admin kini membawa username. Menambah atau mengubah akun hanya boleh `superadmin` (admin lain: password sendiri).
+- **Password bawaan:** akun `admin/admin123` tidak lagi dibuat otomatis, dan password `admin123` ditolak saat login,
+  tambah, ubah, serta pada login cadangan `ADMIN_PASSWORD`.
+- **Secret Apps Script:** bila `SECRET_KEY`/`GOOGLE_SCRIPT_SECRET` belum diisi, semua permintaan berlapis secret ditolak.
+- **Filter dashboard:** sumber ERP / Manual / Data lama, diturunkan saat dibaca (id `MAN-`, atau ada `assignmentId`).
+  Data tersimpan tidak diubah. "Data lama" = hasil tanpa penugasan ERP.
+- Tidak berubah: algoritma skor, rute dan alur submit ERP, dependency, skema database.
 
 ## Definition of Done
 Undangan → login → DISC + IQ level 1/2/3 → submit → tampil di dashboard; jalur ERP tetap lulus; penolakan (terdaftar ERP,
@@ -35,12 +44,24 @@ Batas bukti: pengujian memakai database lokal sekali pakai dan `Code.gs` + `Manu
 layanan Google (bukan Sheet asli). Perilaku `LockService` dan format sel Sheets asli harus dipastikan lewat uji coba setelah aktivasi.
 
 ## Aktivasi (perlu persetujuan Owner, belum dilakukan)
-1. Apps Script: cadangkan versi aktif, pastikan `Code.gs` yang terpasang sama dengan repo, tambahkan file `ManualAccess.gs`,
-   tambahkan baris dispatch manual di `doPost` (lihat diff `Code.gs`), lalu deploy sebagai **versi baru pada deployment yang sama** (URL tetap).
-2. Merge PR → Vercel membangun Production otomatis. Tidak ada env baru dan tidak ada migrasi database.
-Urutan: Apps Script dulu, baru aplikasi. Bila terbalik, fitur manual hanya menampilkan "Script belum diperbarui" (fail closed).
+**Sebelum memasang apa pun** (bila dilewati, semua admin bisa terkunci):
+1. Sheet `AdminUsers`: pastikan ada minimal satu akun aktif `superadmin` dengan password kuat (bukan `admin123`), dan akun
+   HRGA berperan `hrga`. Ganti password akun `admin` lama atau set `active` = FALSE. Tidak ada akun yang dibuat otomatis;
+   pada instalasi baru, baris pertama diisi manual di sheet.
+2. Apps Script > Project Settings > Script Properties: `SECRET_KEY` atau `GOOGLE_SCRIPT_SECRET` terisi dan sama dengan env Vercel.
+3. Pastikan env database rekrutmen Production menunjuk ke database produksi.
+
+**Pemasangan:**
+4. Apps Script: cadangkan versi aktif, pasang `Code.gs` dari repo (bandingkan dulu dengan yang terpasang) dan
+   `ManualAccess.gs`, lalu deploy sebagai **versi baru pada deployment yang sama** (URL tetap).
+5. Segera merge PR → Vercel membangun Production otomatis. Tidak ada env baru dan tidak ada migrasi database.
+6. Semua admin logout lalu login ulang.
+
+Di antara langkah 4 dan 5, aplikasi lama tidak bisa menambah atau mengubah akun admin (ditolak); tes kandidat tetap jalan.
+Bila urutan terbalik, menu undangan hanya menolak (fail closed).
 
 ## Rollback
 - Aplikasi: Vercel "Instant Rollback" ke deployment sebelumnya, atau revert commit merge.
-- Apps Script: pilih versi sebelumnya pada deployment. Sheet `ManualInvitations` dan baris `MAN-…` boleh dibiarkan (aditif);
-  data lama tidak diubah.
+- Apps Script: pilih versi sebelumnya pada deployment. **Versi lama menghidupkan kembali akun bawaan dan menerima secret
+  kosong**, jadi password admin dan secret harus tetap terisi kuat. Sheet `ManualInvitations` dan baris `MAN-…` boleh
+  dibiarkan (aditif); data lama tidak diubah.

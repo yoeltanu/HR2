@@ -16,6 +16,7 @@ function normalize(row: AnyRow): CandidateSummaryRow {
   if ("candidate" in row) {
     return {
       candidate_id: row.candidate_id,
+      result_source: row.candidate.assignmentId ? "erp" : "lama",
       created_at: row.created_at,
       full_name: row.candidate.fullName,
       whatsapp: row.candidate.whatsapp,
@@ -39,7 +40,8 @@ function normalize(row: AnyRow): CandidateSummaryRow {
     } as CandidateSummaryRow;
   }
 
-  return row;
+  // Script lama belum mengirim result_source; hasil manual tetap dikenali dari id-nya.
+  return { ...row, result_source: row.result_source ?? (String(row.candidate_id).startsWith("MAN-") ? "manual" : "lama") };
 }
 
 export function normalizeCandidateRows(rows: AnyRow[]): CandidateSummaryRow[] {

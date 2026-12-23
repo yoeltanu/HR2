@@ -20,7 +20,8 @@ function getSecret_() {
 }
 
 function isAuthorized_(secret) {
-  return String(secret || "").trim() === getSecret_();
+  const expected = getSecret_();
+  return expected !== "" && String(secret || "").trim() === expected;
 }
 
 function getSheet(name) {
@@ -57,7 +58,6 @@ function setupSheets() {
   ensureSheet("Candidates", CANDIDATES_HEADERS);
   ensureSheet("Settings", SETTINGS_HEADERS);
   ensureSheet("AdminUsers", ADMIN_USERS_HEADERS);
-  seedDefaultAdmin_();
 
   return jsonResponse({
     success: true,
@@ -135,11 +135,11 @@ function doPost(e) {
     }
 
     if (action === "addAdminUser") {
-      return jsonResponse(addAdminUser(body.username, body.password, body.role));
+      return jsonResponse(addAdminUser(body.username, body.password, body.role, body.actor));
     }
 
     if (action === "updateAdminUser") {
-      return jsonResponse(updateAdminUser(body.username, body.password, body.active, body.role));
+      return jsonResponse(updateAdminUser(body.username, body.password, body.active, body.role, body.actor));
     }
 
     // Undangan login manual (ManualAccess.gs).
@@ -228,6 +228,7 @@ function getCandidates() {
           item[header] = row[index];
         }
       });
+      item.result_source = resultSource_(item.candidate_id, row[headers.indexOf("full_record_json")]);
       return item;
     });
 
@@ -235,6 +236,16 @@ function getCandidates() {
     success: true,
     candidates: candidates
   };
+}
+
+/** Asal hasil, diturunkan saat dibaca (data tidak diubah): manual, erp (punya penugasan ERP), atau data lama. */
+function resultSource_(candidateId, json) {
+  if (String(candidateId).indexOf("MAN-") === 0) return "manual";
+  try {
+    return JSON.parse(json).candidate.assignmentId ? "erp" : "lama";
+  } catch (err) {
+    return "lama";
+  }
 }
 
 function getCandidateDetail(candidateId) {
@@ -354,21 +365,32 @@ function getAdminUsersSheet_() {
   return ensureSheet("AdminUsers", ADMIN_USERS_HEADERS);
 }
 
-function seedDefaultAdmin_() {
-  const sheet = getAdminUsersSheet_();
-  const data = sheet.getDataRange().getValues();
+// Tidak ada akun bawaan yang dibuat otomatis. Admin pertama diisi manual di sheet AdminUsers.
+// Password bawaan lama ditolak, sehingga akun admin/admin123 yang sudah terlanjur ada tidak bisa dipakai.
+const BLOCKED_PASSWORDS = ["admin123"];
+const ADMIN_ROLES = ["admin", "hrga", "superadmin"];
 
-  if (data.length > 1) return;
-
-  const now = new Date().toISOString();
-  sheet.appendRow(["admin", "admin123", "superadmin", true, now, now]);
+/** Akun aktif di AdminUsers (dibaca langsung, sehingga pencabutan berlaku seketika). */
+function activeAdmin_(username) {
+  const wanted = String(username || "").trim().toLowerCase();
+  if (!wanted) return null;
+  const data = getAdminUsersSheet_().getDataRange().getValues();
+  const headers = data[0];
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][headers.indexOf("username")]).trim().toLowerCase() !== wanted) continue;
+    if (String(data[i][headers.indexOf("active")]).toUpperCase() === "FALSE") return null;
+    return { username: wanted, role: String(data[i][headers.indexOf("role")] || "admin").trim().toLowerCase() };
+  }
+  return null;
 }
 
 function loginAdmin(username, password) {
-  seedDefaultAdmin_();
-
   username = String(username || "").trim().toLowerCase();
   password = String(password || "");
+
+  if (BLOCKED_PASSWORDS.indexOf(password.trim()) !== -1) {
+    return { success: false, message: "Password bawaan tidak berlaku lagi. Hubungi superadmin." };
+  }
 
   const sheet = getAdminUsersSheet_();
   const data = sheet.getDataRange().getValues();
@@ -402,8 +424,6 @@ function loginAdmin(username, password) {
 }
 
 function getAdminUsers() {
-  seedDefaultAdmin_();
-
   const sheet = getAdminUsersSheet_();
   const data = sheet.getDataRange().getValues();
   const headers = data[0];
@@ -428,15 +448,20 @@ function getAdminUsers() {
   };
 }
 
-function addAdminUser(username, password, role) {
-  seedDefaultAdmin_();
-
+function addAdminUser(username, password, role, actor) {
+  const by = activeAdmin_(actor);
+  if (!by || by.role !== "superadmin") {
+    return { success: false, message: "Hanya superadmin yang boleh menambah admin." };
+  }
   username = String(username || "").trim();
   password = String(password || "");
   role = String(role || "admin");
 
   if (!username || !password) {
     return { success: false, message: "Username dan password wajib diisi." };
+  }
+  if (BLOCKED_PASSWORDS.indexOf(password.trim()) !== -1 || ADMIN_ROLES.indexOf(role) === -1) {
+    return { success: false, message: "Password atau role tidak diizinkan." };
   }
 
   const sheet = getAdminUsersSheet_();
@@ -456,10 +481,18 @@ function addAdminUser(username, password, role) {
   return { success: true };
 }
 
-function updateAdminUser(username, password, active, role) {
-  seedDefaultAdmin_();
-
+function updateAdminUser(username, password, active, role, actor) {
   username = String(username || "").trim();
+
+  // Selain superadmin, admin hanya boleh mengganti password miliknya sendiri.
+  const by = activeAdmin_(actor);
+  const ownPasswordOnly = by && by.username === username.toLowerCase() && typeof active !== "boolean" && !role;
+  if (!by || (by.role !== "superadmin" && !ownPasswordOnly)) {
+    return { success: false, message: "Hanya superadmin yang boleh mengubah akun admin." };
+  }
+  if (BLOCKED_PASSWORDS.indexOf(String(password || "").trim()) !== -1 || (role && ADMIN_ROLES.indexOf(role) === -1)) {
+    return { success: false, message: "Password atau role tidak diizinkan." };
+  }
 
   const sheet = getAdminUsersSheet_();
   const data = sheet.getDataRange().getValues();
