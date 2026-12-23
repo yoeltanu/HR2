@@ -1,6 +1,12 @@
 import { normalizePhone, sameName } from "@/lib/utils/phone";
 
-type Draft = { fullName?: string; whatsapp?: string; assessmentLevel?: number; assignmentId?: string } | null;
+type Draft = {
+  fullName?: string;
+  whatsapp?: string;
+  assessmentLevel?: number;
+  assignmentId?: string;
+  invitationId?: string;
+} | null;
 type Login = { fullName: string; whatsapp: string; level: number; assignmentId: string };
 
 export type LegacyDraftDecision =
@@ -19,7 +25,8 @@ export const attemptOwnerKey = (assignmentId: string, fullName: string, level: n
  * - orang lain / draft sudah punya assignmentId → perilaku lama, tidak disentuh.
  */
 export function decideLegacyDraft(draft: Draft, login: Login): LegacyDraftDecision {
-  if (!draft || draft.assignmentId) return { action: "none" };
+  // Draft undangan manual bukan draft lama: tidak pernah dipindahkan.
+  if (!draft || draft.assignmentId || draft.invitationId) return { action: "none" };
   const same =
     !!draft.fullName &&
     !!draft.whatsapp &&

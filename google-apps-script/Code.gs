@@ -142,6 +142,11 @@ function doPost(e) {
       return jsonResponse(updateAdminUser(body.username, body.password, body.active, body.role));
     }
 
+    // Undangan login manual (ManualAccess.gs).
+    if (/Invitation/.test(action)) {
+      return jsonResponse(handleManualAction(action, body));
+    }
+
     return jsonResponse({
       success: false,
       message: "Unknown action: " + action

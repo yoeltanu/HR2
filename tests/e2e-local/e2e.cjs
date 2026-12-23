@@ -1,6 +1,6 @@
 const { chromium } = require("playwright");
 const pg = require("child_process");
-const sql = (q) => pg.execSync(`psql -h /tmp -p 54399 -U postgres -tAc "${q}"`).toString().trim();
+const sql = (q) => pg.execSync(`psql -h /tmp -p 54399 -U postgres -d hr2 -tAc "${q}"`).toString().trim();
 const B = "http://localhost:3100";
 const out = [];
 const rec = (name, ok, note = "") => { out.push({ name, ok }); console.log(ok ? "PASS" : "FAIL", name, note); };

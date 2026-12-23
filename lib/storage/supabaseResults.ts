@@ -101,6 +101,29 @@ export async function findHr2Candidate(fullName: string, whatsapp: string) {
   return { candidate, assignment, positionTitle: (pos?.[0]?.title as string) || "" };
 }
 
+/**
+ * Apakah orang ini sudah terdaftar sebagai pelamar di ERP (status apa pun)? Hanya membaca.
+ * Gagal tertutup: galat, hasil tidak wajar, atau tabel terbaca kosong (mis. key salah + RLS) dilempar sebagai error.
+ */
+export async function isRegisteredInErp(whatsapp: string, email: string): Promise<boolean> {
+  const list = async (query: string): Promise<Array<{ phone_number?: string; email?: string }>> => {
+    const rows = await rest(`recruitment_candidates?${query}`);
+    if (!Array.isArray(rows) || rows.length >= 1000) throw new Error("Status ERP tidak dapat diverifikasi.");
+    return rows;
+  };
+  if ((await list("select=email&limit=1")).length === 0) throw new Error("Status ERP tidak dapat diverifikasi.");
+
+  // Nomor tersimpan bisa bertanda baca (0812-345 …): cari digit berurutan, lalu pastikan setelah dinormalkan.
+  const national = normalizePhone(whatsapp).slice(2);
+  const byPhone = await list(`select=phone_number&phone_number=like.*${national.split("").join("*")}*&limit=1000`);
+  if (byPhone.some((r) => String(r.phone_number).replace(/\D/g, "").includes(national))) return true;
+
+  const wanted = email.trim().toLowerCase();
+  const pattern = wanted.replace(/[\\%_]/g, "\\$&");
+  const byEmail = await list(`select=email&email=ilike.${encodeURIComponent(`*${pattern}*`)}&limit=1000`);
+  return byEmail.some((r) => String(r.email).trim().toLowerCase() === wanted);
+}
+
 export async function markAssignmentStarted(assignment: Hr2Assignment) {
   if (assignment.status !== "assigned") return;
   await rest(`recruitment_test_assignments?id=eq.${assignment.id}&status=eq.assigned`, {

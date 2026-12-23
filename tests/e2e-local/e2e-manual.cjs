@@ -1,0 +1,247 @@
+// E2E jalur undangan manual. Jalankan setelah e2e.cjs (lihat README). SHOTS=<folder> menyimpan screenshot.
+const { chromium } = require("playwright");
+const cp = require("child_process");
+const sql = (q) => cp.execSync(`psql -h /tmp -p 54399 -U postgres -d hr2 -tAc "${q}"`).toString().trim();
+const B = "http://localhost:3100", PROXY = "http://127.0.0.1:3398", GAS = "http://127.0.0.1:3397";
+const SHOTS = process.env.SHOTS;
+const out = [];
+const rec = (name, ok, note = "") => { out.push({ name, ok }); console.log(ok ? "PASS" : "FAIL", name, note); };
+const toggle = (path) => fetch(PROXY + path);
+const gasRows = async () => (await fetch(GAS)).json();
+const manualRows = async (id) => (await gasRows()).filter((r) => (id ? r.id === "MAN-" + id : String(r.id).startsWith("MAN-")));
+const erpSnapshot = () => sql("select coalesce(md5(string_agg(r::text, '|' order by id)),'') from recruitment_test_results r")
+  + sql("select md5(string_agg(a::text, '|' order by id)) from recruitment_test_assignments a")
+  + sql("select md5(string_agg(c::text, '|' order by id)) from recruitment_candidates c");
+const future = (ms = 86400000) => new Date(Date.now() + ms).toISOString();
+const invite = (n, extra = {}) => ({ fullName: `Peserta ${n}`, whatsapp: `0855000000${n}`, email: `peserta${n}@luar.test`, positionApplied: "Accounting", level: 1, deadlineAt: future(), ...extra });
+
+let ipSeq = 1;
+async function newPage(browser, opts = {}) {
+  const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": `10.0.0.${ipSeq++}` }, ...opts });
+  return context.newPage();
+}
+const api = (req, url, data, method = "post") => req[method](B + url, { data }).then(async (r) => ({ status: r.status(), body: await r.json() }));
+
+async function codeLogin(page, phone, code) {
+  await page.goto(B + "/test/start");
+  await page.getByRole("button", { name: "Punya kode akses dari HR? Klik di sini" }).click();
+  await page.getByPlaceholder("No. telepon").fill(phone);
+  await page.getByPlaceholder("Kode akses").fill(code);
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+}
+async function toDisc(page) {
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Lanjut ke Instruksi" }).click();
+  await page.getByRole("link", { name: "Mulai DISC" }).click();
+}
+async function doDisc(page) {
+  for (let i = 0; i < 24; i++) {
+    await page.getByRole("button", { name: "Paling menggambarkan saya" }).nth(0).click();
+    await page.getByRole("button", { name: "Paling tidak menggambarkan saya" }).nth(1).click();
+    if (i < 23) await page.getByRole("button", { name: "Next" }).click();
+  }
+  await page.getByRole("button", { name: "Lanjut IQ Screening" }).click();
+}
+async function toIq(page) {
+  await toDisc(page); await doDisc(page);
+  await page.getByRole("button", { name: "Mulai IQ Screening" }).click();
+  await page.locator("h2 ~ div button").first().click();
+}
+const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submitting/ });
+
+(async () => {
+  const browser = await chromium.launch();
+  const erpBefore = erpSnapshot();
+  const historyBefore = JSON.stringify((await gasRows()).map((r) => r.row));
+  const writesBefore = (await (await toggle("/__writes")).json()).length;
+
+  // ---------- HRGA ----------
+  const admin = await newPage(browser);
+  const anon = await newPage(browser);
+  rec("API undangan tanpa sesi admin ditolak (GET/POST/PATCH)",
+    (await api(anon.request, "/api/admin/invitations", undefined, "get")).status === 401
+    && (await api(anon.request, "/api/admin/invitations", invite(1))).status === 401
+    && (await api(anon.request, "/api/admin/invitations", { id: "x" }, "patch")).status === 401);
+  await admin.goto(B + "/admin/login");
+  const login = await api(admin.request, "/api/admin/login", { username: "admin", password: "admin123" });
+  rec("Login admin (stub Apps Script)", login.status === 200);
+  await admin.context().addCookies([{ name: "hr_admin_ui", value: "1", url: B }]);
+  const post = (data) => api(admin.request, "/api/admin/invitations", data);
+
+  for (const [label, data] of [
+    ["nomor terdaftar di ERP", invite(9, { whatsapp: "081300000001" })],
+    ["nomor ERP bertanda baca", invite(9, { whatsapp: "081277770001" })],
+    ["email ERP (beda huruf, nomor lain)", invite(9, { email: "tanda_baca@contoh.TEST" })]
+  ]) {
+    const r = await post(data);
+    rec(`Tolak undangan: ${label}`, r.status === 409 && /terdaftar di ERP/.test(r.body.message), `${r.status}`);
+  }
+  await toggle("/__erp?down=1");
+  const held = await post(invite(9));
+  rec("ERP tidak tersedia: penerbitan ditahan", held.status === 503 && /tidak dapat diverifikasi/.test(held.body.message), held.body.message);
+  await toggle("/__erp?down=0");
+  await toggle("/__gas?down=1");
+  rec("Layanan manual mati: undangan gagal tertutup", (await post(invite(9))).status === 503);
+  await toggle("/__gas?down=0");
+  rec("Batas waktu lampau / level salah / email kosong ditolak",
+    (await post(invite(9, { deadlineAt: future(-1000) }))).status === 400
+    && (await post(invite(9, { level: 4 }))).status === 400
+    && (await post(invite(9, { email: "" }))).status === 400);
+
+  // Buat satu undangan lewat UI (level 2), sisanya lewat API yang sama.
+  await admin.goto(B + "/admin/invitations");
+  await admin.getByLabel("Nama lengkap*").fill("Peserta 2");
+  await admin.getByLabel("Nomor WhatsApp*").fill("08550000002");
+  await admin.getByLabel("Email*").fill("peserta2@luar.test");
+  await admin.getByLabel("Posisi*").selectOption("Procurement");
+  await admin.getByLabel("Level tes*").selectOption("2");
+  const local = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  await admin.getByLabel("Batas waktu kirim tes*").fill(local);
+  await admin.getByRole("button", { name: "Buat undangan" }).click();
+  const message = await admin.getByTestId("invitation-message").textContent();
+  const inv = {};
+  inv[2] = { code: message.match(/Kode akses: (\w+)/)[1], phone: "08550000002" };
+  rec("UI HRGA: undangan dibuat dan kode ditampilkan sekali", /^[A-Z2-9]{10}$/.test(inv[2].code));
+  if (SHOTS) await admin.screenshot({ path: SHOTS + "/hrga-undangan.png", fullPage: true });
+  const listed = (await api(admin.request, "/api/admin/invitations", undefined, "get")).body.invitations;
+  inv[2].id = listed[0].id;
+  rec("Kode akses tidak tersimpan/terdaftar dalam bentuk asli", !JSON.stringify(listed).includes(inv[2].code));
+  for (const [n, level] of [[1, 1], [3, 3], [4, 1], [5, 1], [6, 2]]) {
+    const r = await post(invite(n, { level }));
+    inv[n] = { code: r.body.code, id: r.body.invitation?.id, phone: `0855000000${n}` };
+  }
+  rec("Undangan aktif kedua untuk nomor sama ditolak", (await post(invite(1))).status === 409);
+  const short = await post(invite(7, { deadlineAt: future(2000) }));
+  await new Promise((r) => setTimeout(r, 2500));
+
+  // ---------- Login peserta ----------
+  const bad = await newPage(browser);
+  const loginApi = (whatsapp, code) => api(bad.request, "/api/manual/login", { whatsapp, code });
+  rec("Kode salah ditolak", (await loginApi(inv[1].phone, "AAAAAAAAAA")).status === 404);
+  rec("Kode milik peserta lain ditolak", (await loginApi(inv[1].phone, inv[3].code)).status === 404);
+  const exp = await loginApi("08550000007", short.body.code);
+  rec("Kode kedaluwarsa ditolak", exp.status === 403 && /Batas waktu/.test(exp.body.message));
+  await api(admin.request, "/api/admin/invitations", { id: inv[4].id }, "patch");
+  const rev = await loginApi(inv[4].phone, inv[4].code);
+  rec("Kode dicabut ditolak", rev.status === 403 && /dicabut/.test(rev.body.message));
+  let last = 0;
+  for (let i = 0; i < 12; i++) last = (await loginApi(inv[1].phone, "BBBBBBBBBB")).status;
+  const erpStill = await api(bad.request, "/api/candidate-login", { fullName: "Kandidat Empat", whatsapp: "081300000004" });
+  rec("Percobaan berulang dibatasi (429), login ERP tidak ikut terblokir", last === 429 && erpStill.status === 200, `${last}/${erpStill.status}`);
+
+  // ---------- Pengerjaan lengkap level 1-3, ERP MATI ----------
+  await toggle("/__erp?down=1");
+  const payloads = {};
+  for (const n of [1, 2, 3]) {
+    const page = await newPage(browser, n === 1 ? { viewport: { width: 390, height: 844 } } : {});
+    if (n === 1 && SHOTS) {
+      await page.goto(B + "/test/start");
+      await page.getByRole("button", { name: "Punya kode akses dari HR? Klik di sini" }).click();
+      await page.screenshot({ path: SHOTS + "/login-kode-ponsel.png" });
+    }
+    await codeLogin(page, inv[n].phone, inv[n].code.toLowerCase());
+    await page.getByText("Data Kandidat").waitFor({ timeout: 15000 });
+    rec(`L${n}: level mengikuti undangan`, (await page.locator("select").last().inputValue()) === String(n));
+    await toIq(page);
+    page.on("request", (q) => { if (q.url().endsWith("/api/manual/submit")) payloads[n] = q.postDataJSON(); });
+
+    if (n === 3) {
+      // Gangguan koneksi: layanan manual mati saat submit, lalu pulih.
+      await toggle("/__gas?down=1");
+      let alertText = "";
+      page.on("dialog", (d) => { if (!d.message().includes("kosong")) alertText = d.message(); d.accept().catch(() => {}); });
+      await submitBtn(page).click();
+      await page.waitForTimeout(3000);
+      const kept = await page.evaluate(() => !!localStorage.getItem("hr_assessment_candidate_draft") && JSON.parse(localStorage.getItem("hr_assessment_iq_answers") || "[]").length);
+      rec("Gangguan koneksi: tidak ada sukses palsu, draft utuh", page.url().includes("/test/iq") && /belum tersimpan/.test(alertText) && kept >= 1 && (await manualRows(inv[3].id)).length === 0);
+      await toggle("/__gas?down=0");
+      await page.reload();
+      await submitBtn(page).waitFor();
+      rec("Gangguan koneksi: draft dipulihkan setelah muat ulang", (await page.getByText("Soal 1 dari 45").count()) === 1);
+    }
+    page.on("dialog", (d) => d.accept().catch(() => {}));
+    await submitBtn(page).click();
+    const done = await page.waitForURL("**/test/completed", { timeout: 20000 }).then(() => true).catch(() => false);
+    const rows = await manualRows(inv[n].id);
+    rec(`L${n}: submit berhasil, tepat satu hasil (ERP mati)`, done && rows.length === 1 && rows[0].level === n, `rows=${rows.length}`);
+  }
+
+  // ---------- Kepemilikan, submit ulang ----------
+  const send = (data) => api(bad.request, "/api/manual/submit", data);
+  const p1 = payloads[1];
+  const again = await Promise.all(Array.from({ length: 5 }, () => send(p1)));
+  rec("Submit berulang: dianggap sukses (already), tetap satu hasil", again.every((r) => r.status === 200 && r.body.already) && (await manualRows(inv[1].id)).length === 1);
+  const relog = await api((await newPage(browser)).request, "/api/manual/login", { whatsapp: inv[1].phone, code: inv[1].code });
+  rec("Login setelah selesai ditolak", relog.status === 403);
+
+  const login6 = (await api((await newPage(browser)).request, "/api/manual/login", { whatsapp: inv[6].phone, code: inv[6].code })).body.candidate;
+  const p6 = { ...payloads[2], candidate: { ...payloads[2].candidate, invitationId: login6.invitationId, invitationToken: login6.invitationToken } };
+  const steal = await send({ ...p6, candidate: { ...p6.candidate, invitationId: inv[5].id } });
+  rec("Token sendiri + undangan orang lain ditolak", steal.status === 403);
+  rec("Token palsu / tanpa token ditolak",
+    (await send({ ...p6, candidate: { ...p6.candidate, invitationToken: `${login6.invitationId}.deadbeef` } })).status === 403
+    && (await send({ ...p6, candidate: { ...p6.candidate, invitationToken: undefined } })).status === 403);
+  rec("Level diubah klien ditolak", (await send({ ...p6, candidate: { ...p6.candidate, assessmentLevel: 1 } })).status === 403);
+  const asAdmin = await fetch(B + "/api/candidates", { headers: { cookie: `hr_admin_session=${login6.invitationToken}` } });
+  rec("Token peserta tidak bisa dipakai sebagai sesi admin", asAdmin.status === 401);
+  const erpRoute = await api(bad.request, "/api/submit", p6);
+  rec("Peserta manual tidak bisa masuk lewat rute ERP", erpRoute.status === 400 && (await manualRows(inv[6].id)).length === 0);
+  const forged = { ...p6, candidate: { ...p6.candidate, fullName: "=HYPERLINK(1)", positionApplied: "CEO", domicile: "=1+1", assignmentId: sql("select id from recruitment_test_assignments limit 1") } };
+  const both = await Promise.all([send(forged), send(forged)]);
+  const row6 = (await manualRows(inv[6].id))[0]?.row ?? {};
+  rec("Identitas/posisi dari server; isian rumus dinetralkan; dua submit serentak = satu hasil",
+    both.every((r) => r.status === 200) && (await manualRows(inv[6].id)).length === 1
+    && row6.full_name === "Peserta 6" && row6.position_applied === "Accounting" && row6.domicile === "1+1" && !/invitationToken|assignmentId/.test(row6.full_record_json),
+    `${row6.full_name}/${row6.position_applied}/${row6.domicile}`);
+
+  // Dicabut di tengah pengerjaan.
+  const page5 = await newPage(browser);
+  await codeLogin(page5, inv[5].phone, inv[5].code);
+  await page5.getByText("Data Kandidat").waitFor();
+  await toIq(page5);
+  await api(admin.request, "/api/admin/invitations", { id: inv[5].id }, "patch");
+  let msg5 = "";
+  page5.on("dialog", (d) => { if (!d.message().includes("kosong")) msg5 = d.message(); d.accept().catch(() => {}); });
+  await submitBtn(page5).click();
+  await page5.waitForTimeout(3000);
+  rec("Dicabut di tengah tes: submit ditolak, tidak ada hasil", /dicabut/.test(msg5) && (await manualRows(inv[5].id)).length === 0);
+  const revUsed = await api(admin.request, "/api/admin/invitations", { id: inv[1].id }, "patch");
+  rec("Undangan yang sudah dipakai tidak bisa dicabut", revUsed.status === 409);
+
+  // Draft lama milik orang lain tidak ditimpa login manual.
+  const shared = await newPage(browser);
+  await shared.goto(B + "/test/start");
+  await shared.evaluate(() => localStorage.setItem("hr_assessment_candidate_draft", JSON.stringify({ fullName: "Orang Lain", whatsapp: "0899", assessmentLevel: 1 })));
+  await toggle("/__erp?down=0");
+  const r8 = await post(invite(8));
+  await toggle("/__erp?down=1");
+  await shared.reload();
+  rec("Draft lama tanpa login tampil sebagai form login", (await shared.getByPlaceholder("No. telepon").count()) === 1);
+  await codeLogin(shared, "08550000008", r8.body.code);
+  await shared.getByText(/Ada pengerjaan lain/).waitFor({ timeout: 10000 }).catch(() => {});
+  rec("Draft orang lain: login manual ditahan, draft tidak berubah",
+    (await shared.getByText(/Ada pengerjaan lain/).count()) === 1 && (await shared.evaluate(() => localStorage.getItem("hr_assessment_candidate_draft"))).includes("Orang Lain"));
+
+  // ---------- Dashboard & perlindungan data ----------
+  await admin.goto(B + "/admin/dashboard");
+  await admin.getByText("Peserta 3").first().waitFor({ timeout: 15000 }).catch(() => {});
+  const names = await admin.locator("body").innerText();
+  rec("Dashboard HRGA menampilkan hasil manual dan hasil ERP", ["Peserta 1", "Peserta 2", "Peserta 3", "Peserta 6", "Kandidat Satu"].every((n) => names.includes(n)));
+  if (SHOTS) await admin.screenshot({ path: SHOTS + "/hrga-dashboard.png", fullPage: true });
+  await admin.goto(B + "/admin/candidate/MAN-" + inv[2].id);
+  await admin.getByText("Undangan manual").first().waitFor({ timeout: 15000 }).catch(() => {});
+  rec("Detail hasil manual terbuka", (await admin.getByText("Undangan manual").count()) > 0);
+
+  await toggle("/__erp?down=0");
+  rec("Database ERP: tidak ada penulisan dari jalur manual selain status login ERP uji",
+    (await (await toggle("/__writes")).json()).slice(writesBefore).every((w) => w.startsWith("PATCH /rest/v1/recruitment_test_assignments")));
+  rec("Database ERP: hasil historis & pelamar tidak berubah",
+    erpBefore.slice(0, 32) === erpSnapshot().slice(0, 32) && erpBefore.slice(64) === erpSnapshot().slice(64));
+  rec("Sheets: baris hasil historis tidak berubah", JSON.stringify((await gasRows()).filter((r) => !String(r.id).startsWith("MAN-")).map((r) => r.row)) === historyBefore);
+  rec("Total hasil manual = 4 (L1, L2, L3, peserta 6)", (await manualRows()).length === 4);
+
+  await browser.close();
+  const failed = out.filter((o) => !o.ok);
+  console.log(`\nTOTAL ${out.length}, FAIL ${failed.length}`);
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

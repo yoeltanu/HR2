@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BarChart3, BookOpen, LogOut, Settings, ShieldCheck, Users } from "lucide-react";
+import { BarChart3, BookOpen, KeyRound, LogOut, Settings, ShieldCheck, Users } from "lucide-react";
 import { clearAdminSessionClient } from "@/lib/utils/auth";
 
 export default function Sidebar() {
@@ -22,6 +22,14 @@ export default function Sidebar() {
         >
           <Users className="h-5 w-5" />
           Dashboard
+        </Link>
+
+        <Link
+          className="flex items-center gap-3 rounded-xl px-4 py-3 text-slate-700 hover:bg-slate-100"
+          href="/admin/invitations"
+        >
+          <KeyRound className="h-5 w-5" />
+          Undangan Manual
         </Link>
 
         <Link

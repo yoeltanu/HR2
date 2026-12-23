@@ -14,6 +14,10 @@ export interface CandidateInfo {
   consent: boolean;
   /** Penugasan tes HR2 dari ERP (diisi saat login nama + WhatsApp). */
   assignmentId?: string;
+  /** Undangan login manual (kandidat di luar ERP). Tidak pernah ada bersama assignmentId. */
+  invitationId?: string;
+  invitationToken?: string;
+  invitationDeadline?: string;
 }
 
 export interface CandidateSummaryRow {

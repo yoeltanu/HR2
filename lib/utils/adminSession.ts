@@ -20,6 +20,23 @@ function sign(secret: string, payload: string): string {
   return createHmac("sha256", secret).update(payload).digest("hex");
 }
 
+/** Token peserta undangan manual: terikat ke satu undangan; formatnya tidak bisa dipakai sebagai sesi admin. */
+export function createInvitationToken(invitationId: string): string {
+  const secret = getSecret();
+  if (!secret) throw new Error("Secret admin belum dikonfigurasi.");
+  return `${invitationId}.${sign(secret, `manual:${invitationId}`)}`;
+}
+
+/** Mengembalikan id undangan bila tanda tangan sah, selain itu "". */
+export function readInvitationToken(token: unknown): string {
+  const secret = getSecret();
+  const parts = String(token ?? "").split(".");
+  if (!secret || parts.length !== 2 || !parts[0]) return "";
+  const expected = Buffer.from(sign(secret, `manual:${parts[0]}`));
+  const actual = Buffer.from(parts[1]);
+  return expected.length === actual.length && timingSafeEqual(expected, actual) ? parts[0] : "";
+}
+
 export function hasAdminSecret(): boolean {
   return getSecret().length > 0;
 }
