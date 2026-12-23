@@ -4,6 +4,7 @@ import { loadGas } from "./e2e-local/gas-fake.mjs";
 
 process.env.GOOGLE_SCRIPT_SECRET = "s";
 const { createAdminToken, createInvitationToken, readInvitationToken, verifyAdminToken, readAdminUser } = await import("../lib/utils/adminSession.ts");
+const { rowsToCsv } = await import("../lib/utils/csv.ts");
 
 const newGas = () => {
   const gas = loadGas();
@@ -144,6 +145,10 @@ test("tidak ada penulisan yang menjadi rumus Sheets (setting, password, data kan
   }
   assert.equal(gas.table("Settings")[0].value, formula);
   assert.equal(gas.post({ action: "loginAdmin", username: "staf", password: formula }).success, true);
+});
+
+test("export CSV tidak membawa rumus ke Excel; angka tidak berubah", () => {
+  assert.equal(rowsToCsv([{ a: "=1+1", b: "@x", c: -5, d: "biasa" }]), '"a","b","c","d"\n"'=1+1","'@x","-5","biasa"');
 });
 
 test("asal hasil: manual, ERP, dan data lama", () => {

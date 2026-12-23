@@ -53,6 +53,8 @@ layanan Google (bukan Sheet asli). Perilaku `LockService` dan format sel Sheets 
    pada instalasi baru, baris pertama diisi manual di sheet.
 2. Apps Script > Project Settings > Script Properties: **`SECRET_KEY`** (hanya nama ini yang dibaca) terisi, nilainya sama dengan env Vercel `GOOGLE_SCRIPT_SECRET`.
 3. Pastikan env database rekrutmen Production menunjuk ke database produksi.
+   Periksa sheet `Settings`, `Candidates`, dan `AdminUsers`: tidak ada sel berisi rumus (perlindungan baru hanya berlaku
+   untuk penulisan baru). Bila ditemukan, hapus rumusnya dan ganti semua password admin.
 
 **Pemasangan:**
 4. Apps Script: cadangkan versi aktif, pasang `Code.gs` dari repo (bandingkan dulu dengan yang terpasang) dan
