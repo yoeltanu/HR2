@@ -34,7 +34,8 @@ ditambah DISC). **Tidak ada toleransi:** kiriman yang tiba setelah batas waktu d
 koneksi putus. Bila itu terjadi, buat undangan baru.
 
 ## B. Peserta mengerjakan
-1. Buka alamat tes dari pesan, klik **Punya kode akses dari HR? Klik di sini**.
+1. Bila situs uji meminta login Vercel, buka dulu **Shareable Link** dari developer di jendela yang sama.
+   Buka alamat tes dari pesan, klik **Punya kode akses dari HR? Klik di sini**.
 2. Isi nomor telepon dan kode, lengkapi data, kerjakan DISC lalu IQ, klik **Submit Final**.
 3. Bila koneksi putus: jawaban tetap ada di perangkat itu. Sambungkan kembali, klik **Submit Final** lagi.
    Gunakan perangkat dan browser yang sama.
