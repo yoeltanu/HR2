@@ -71,7 +71,7 @@ HRGA tersedia, lalu uji coba HRGA di lingkungan uji terverifikasi.
 | 9 | Gagal menyalin ke Sheets: hasil aman, peserta tidak mengulang, disalin kemudian tanpa baris ganda | unit, browser |
 | 10 | Kelola undangan hanya `hrga`/`superadmin`; tanpa akun bawaan; secret kosong ditolak | unit, browser |
 | 11 | Data manual tidak masuk tabel rekrutmen ERP; data historis tidak berubah | browser (sidik data ERP) |
-| 12 | Tidak ada perluasan hak akses akibat migrasi | snapshot hak sebelum/sesudah identik |
+| 12 | Tidak ada perluasan hak akses akibat migrasi | `tests/e2e-local/setup-db.sh` (Postgres lokal) |
 | 13 | Alur ERP tetap berjalan | integrasi ERP, browser ERP |
 
 Batas bukti: Postgres + PostgREST lokal dengan skema rekrutmen dari repo ERP2 dan peran tiruan (bukan Supabase asli);
