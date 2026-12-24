@@ -75,26 +75,25 @@ Batas bukti: Postgres + PostgREST lokal dengan skema rekrutmen dari repo ERP2 da
 `Code.gs` + `ManualAccess.gs` di tiruan layanan Google. **Supabase, Spreadsheet, Apps Script, `LockService`, dan format sel
 asli belum diuji.**
 
-## Lingkungan uji coba HRGA (belum tersedia)
-Memakai yang sudah ada: database **Rekrutmen Development** `oypvqcgpzzpjmzghucby` (Production `ybhmcnkwreflzwacmpnq`
-jangan disentuh) dan Preview Vercel branch ini. Tanpa biaya atau infrastruktur baru. Pelaksana belum punya akses ke
-project Development maupun Google, jadi langkah berikut perlu pemegang akun:
+## Lingkungan uji coba HRGA (belum siap)
+Database **Rekrutmen Development** `oypvqcgpzzpjmzghucby` (Production `ybhmcnkwreflzwacmpnq` jangan disentuh) dan Preview
+Vercel branch `claude/affectionate-lovelace-gpupyy`. Tanpa biaya atau infrastruktur baru.
 
-1. **Supabase Development** → SQL Editor: jalankan `supabase/hr2_manual_access.sql`, lalu `supabase/uat/seed_dev_dummy.sql`.
-   Pastikan alamat browser memuat `oypvqcgpzzpjmzghucby`.
-2. **Spreadsheet uji** baru (kosong) → Ekstensi → Apps Script: tempel `google-apps-script/Code.gs` dan `ManualAccess.gs`
-   dari branch ini. Project Settings → Script Properties: `SECRET_KEY` = kata acak panjang yang baru. Jalankan `setupSheets`
-   sekali. Di sheet `AdminUsers` isi tiga baris: `uji-hrga` (role `hrga`) dan `uji-admin` (role `admin`), `uji-super` (role `superadmin`), `active` = TRUE,
-   password baru. Deploy → Web app (Execute as: Me; Who has access: Anyone).
-3. **Vercel** project `hr-2` → Environment Variables, target **Preview, branch `claude/affectionate-lovelace-gpupyy` saja**:
-   `RECRUITMENT_SUPABASE_URL` dan `RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY` (milik **Development**), `GOOGLE_SCRIPT_URL` dan
-   `GOOGLE_SCRIPT_SECRET` (dari langkah 2), `ADMIN_SESSION_SECRET` (kata acak lain). Lalu Redeploy Preview branch ini.
-4. Bila Preview meminta login Vercel, buat **Shareable Link** untuk deployment itu dan berikan ke HRGA.
+**Sudah disiapkan:** env Preview khusus branch ini: `RECRUITMENT_SUPABASE_URL` (Development) dan `ADMIN_SESSION_SECRET`;
+tiga env lain sudah dibuat dengan nilai `GANTI-…`.
+
+**Perlu pemegang akun** (pelaksana tidak punya akses ke Supabase Development maupun Google):
+1. Supabase Development → SQL Editor: jalankan `supabase/hr2_manual_access.sql` lalu `supabase/uat/seed_dev_dummy.sql`.
+2. Spreadsheet **baru dan kosong** → Extensions → Apps Script: tempel `Code.gs`, `ManualAccess.gs`, `uat/SetupUji.gs`.
+   Jalankan `setupUji` (salin secret dan akun dari Execution log), lalu Deploy → Web app (Execute as: Me; access: Anyone).
+   `SetupUji.gs` tidak boleh dipasang di Production.
+3. Vercel → `hr-2` → Environment Variables → baris Preview branch ini: ganti nilai `RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY`
+   (service_role **Development**), `GOOGLE_SCRIPT_SECRET`, dan `GOOGLE_SCRIPT_URL`.
 
 Kunci dan password diisi langsung di layanannya, **jangan dikirim lewat chat**.
 
-Verifikasi sebelum HRGA mulai: dashboard Preview hanya berisi data dummy; undangan percobaan muncul di
-`hr2_manual_invitations` pada project Development; salinan hasil muncul di Spreadsheet uji.
+**Sesudahnya (pelaksana):** redeploy Preview, buat Shareable Link, smoke test jalur ERP dan manual, periksa salinan Sheets.
+Verifikasi: dashboard hanya berisi data dummy; undangan percobaan muncul di `hr2_manual_invitations` Development.
 
 ## Aktivasi Production (perlu persetujuan Owner, belum dilakukan)
 **Persiapan:**

@@ -16,6 +16,7 @@ Fitur ini **hanya untuk kandidat luar yang belum terdaftar di ERP**. Kandidat ya
 | Sudah terdaftar di ERP | UJI Kandidat ERP | 085550000011 | uji.erp@contoh.test | **undangan ditolak** |
 | Login jalur ERP | UJI Kandidat ERP | 085550000011 | (tidak perlu) | bisa mengerjakan |
 
+Akun dibuat oleh `setupUji`; password diberikan langsung oleh Owner (bukan lewat chat).
 Akun uji: `uji-hrga` (boleh mengelola undangan) dan `uji-admin` (hanya melihat). Untuk uji penonaktifan, buat juga satu akun `superadmin` uji. Password diberikan terpisah.
 Nomor di atas fiktif: **jangan tekan "Kirim via WhatsApp"**, cukup salin pesan. Setelah selesai, hapus hasil uji dari
 Dashboard dengan **Hapus Terpilih**.

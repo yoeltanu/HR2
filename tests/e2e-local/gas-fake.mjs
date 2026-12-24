@@ -2,9 +2,10 @@
 // Tiruan meniru koersi Sheets yang relevan: teks angka menjadi number, teks "=…"/"+…" menjadi rumus.
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { randomUUID } from "node:crypto";
 
 /** secret = isi Script Properties ("" = belum dikonfigurasi). */
-export function loadGas(secret = "local-secret") {
+export function loadGas(secret = "local-secret", extraFiles = []) {
   const sheets = new Map();
   const locks = { held: false, manual: false, unlockedWrites: 0 };
   // Titik sisip untuk uji: dipanggil tepat sebelum setiap penulisan (simulasi permintaan menyela / gagal di tengah).
@@ -34,12 +35,18 @@ export function loadGas(secret = "local-secret") {
     sheets.set(name, sheet);
     return sheet;
   };
+  const properties = { SECRET_KEY: secret };
+  const logs = [];
   const context = {
+    Utilities: { getUuid: () => randomUUID() },
+    Logger: { log: (text) => logs.push(String(text)) },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ({ getSheetByName: (n) => sheets.get(n) ?? null, insertSheet: makeSheet }),
       flush: () => {}
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => secret }) },
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: (k) => properties[k] ?? "", setProperty: (k, v) => { properties[k] = v; } })
+    },
     LockService: {
       getScriptLock: () => ({
         waitLock: () => { if (locks.held) throw new Error("lock busy"); locks.held = true; },
@@ -49,7 +56,7 @@ export function loadGas(secret = "local-secret") {
     ContentService: { MimeType: { JSON: "json" }, createTextOutput: (text) => ({ setMimeType: () => text }) }
   };
   vm.createContext(context);
-  for (const file of ["Code.gs", "ManualAccess.gs"]) {
+  for (const file of ["Code.gs", "ManualAccess.gs", ...extraFiles]) {
     vm.runInContext(readFileSync(new URL(`../../google-apps-script/${file}`, import.meta.url), "utf8"), context);
   }
   const post = (body) => {
@@ -73,5 +80,5 @@ export function loadGas(secret = "local-secret") {
     const [head = [], ...rows] = sheets.get(name)?.rows ?? [];
     return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
   };
-  return { post, get, table, locks, hooks, addUser };
+  return { post, get, table, locks, hooks, addUser, context, properties, logs };
 }

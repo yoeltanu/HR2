@@ -65,6 +65,23 @@ test("status akun aktif dibaca langsung: penonaktifan berlaku seketika", () => {
   assert.equal(active(""), false);
 });
 
+test("setupUji: spreadsheet kosong mendapat secret dan tiga akun; sekali saja dan tidak menimpa data", () => {
+  const gas = loadGas("", ["uat/SetupUji.gs"]);
+  gas.context.setupUji();
+  const secret = gas.properties.SECRET_KEY;
+  assert.ok(secret.length >= 32 && gas.logs[0].includes(secret));
+  const users = gas.table("AdminUsers");
+  assert.deepEqual(users.map((u) => u.role), ["hrga", "admin", "superadmin"]);
+  for (const user of users) {
+    assert.equal(gas.post({ action: "loginAdmin", secret, username: user.username, password: user.password }).success, true);
+  }
+  assert.throws(() => gas.context.setupUji(), /Dibatalkan/);
+  const used = loadGas("", ["uat/SetupUji.gs"]);
+  used.addUser("asli", "rahasia-panjang-asli", "superadmin");
+  assert.throws(() => used.context.setupUji(), /Dibatalkan/);
+  assert.equal(used.properties.SECRET_KEY, "");
+});
+
 test("secret salah ditolak", () => {
   const gas = newGas();
   assert.equal(gas.post({ action: "checkInvitationManager", actor: "hr", secret: "lain" }).success, false);
