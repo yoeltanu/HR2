@@ -75,21 +75,17 @@ Batas bukti: Postgres + PostgREST lokal dengan skema rekrutmen dari repo ERP2 da
 `Code.gs` + `ManualAccess.gs` di tiruan layanan Google. **Supabase, Spreadsheet, Apps Script, `LockService`, dan format sel
 asli belum diuji.**
 
-## Lingkungan uji coba HRGA (belum siap)
-Database Rekrutmen Development tidak dapat diakses (konfirmasi Owner). Penggantinya **belum ditentukan**; syaratnya:
-terisolasi dari Production dan sistem lain, hanya berisi data dummy, dan tanpa biaya.
+## Verifikasi (keputusan Owner: tanpa UAT formal, langsung Production)
+Setelah aktivasi, diuji di Production dengan data bertanda `UJI`, tanpa simulasi gangguan:
+1. Akun uji sementara berperan `hrga` (dinonaktifkan sesudah uji) dan satu kandidat ERP dummy berpenugasan tes.
+2. Manual: buat undangan, login kode, kerjakan sampai kirim, status, kode ditolak setelah dipakai, cabut, kedaluwarsa,
+   kandidat ERP ditolak, hasil dan filter di dashboard, salinan Sheets satu baris.
+3. ERP: login dan kirim tes kandidat dummy; data ERP lain hanya dibaca.
+4. Bersihkan: hapus hasil uji dari Dashboard (soft delete, salinan Sheets ikut ditandai), lalu di SQL Editor:
+   `delete from hr2_manual_results where record->'candidate'->>'fullName' like 'UJI %';`
+   `delete from hr2_manual_invitations i where full_name like 'UJI %' and not exists (select 1 from hr2_manual_results r where r.invitation_id = i.id);`
 
-Setelah database uji ada:
-1. Skema rekrutmen dari repo ERP2 (termasuk tabel hasil tes), lalu `supabase/hr2_manual_access.sql` dan
-   `supabase/uat/seed_dev_dummy.sql`.
-2. Spreadsheet **baru dan kosong** → Extensions → Apps Script: tempel `Code.gs`, `ManualAccess.gs`, `uat/SetupUji.gs`.
-   Jalankan `setupUji` (secret dan akun ada di Execution log), lalu Deploy → Web app (Execute as: Me; access: Anyone).
-   `SetupUji.gs` tidak boleh dipasang di Production.
-3. Env Preview khusus branch ini (sudah dibuat di Vercel): `RECRUITMENT_SUPABASE_URL`, `..._SERVICE_ROLE_KEY`,
-   `GOOGLE_SCRIPT_URL`, `GOOGLE_SCRIPT_SECRET`; `ADMIN_SESSION_SECRET` sudah terisi.
-4. Redeploy Preview, buat Shareable Link, smoke test jalur ERP dan manual, periksa salinan di Sheets.
-
-Kunci dan password diisi langsung di layanannya, **jangan dikirim lewat chat**.
+Status **READY FOR OPERATIONAL USE** hanya setelah langkah 1–4 lulus. Panduan HRGA: `panduan-hrga.md`.
 
 ## Aktivasi Production (perlu persetujuan Owner, belum dilakukan)
 **Persiapan:**
