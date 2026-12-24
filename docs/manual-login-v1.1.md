@@ -76,24 +76,20 @@ Batas bukti: Postgres + PostgREST lokal dengan skema rekrutmen dari repo ERP2 da
 asli belum diuji.**
 
 ## Lingkungan uji coba HRGA (belum siap)
-Database **Rekrutmen Development** `oypvqcgpzzpjmzghucby` (Production `ybhmcnkwreflzwacmpnq` jangan disentuh) dan Preview
-Vercel branch `claude/affectionate-lovelace-gpupyy`. Tanpa biaya atau infrastruktur baru.
+Database Rekrutmen Development tidak dapat diakses (konfirmasi Owner). Penggantinya **belum ditentukan**; syaratnya:
+terisolasi dari Production dan sistem lain, hanya berisi data dummy, dan tanpa biaya.
 
-**Sudah disiapkan:** env Preview khusus branch ini: `RECRUITMENT_SUPABASE_URL` (Development) dan `ADMIN_SESSION_SECRET`;
-tiga env lain sudah dibuat dengan nilai `GANTI-…`.
-
-**Perlu pemegang akun** (pelaksana tidak punya akses ke Supabase Development maupun Google):
-1. Supabase Development → SQL Editor: jalankan `supabase/hr2_manual_access.sql` lalu `supabase/uat/seed_dev_dummy.sql`.
+Setelah database uji ada:
+1. Skema rekrutmen dari repo ERP2 (termasuk tabel hasil tes), lalu `supabase/hr2_manual_access.sql` dan
+   `supabase/uat/seed_dev_dummy.sql`.
 2. Spreadsheet **baru dan kosong** → Extensions → Apps Script: tempel `Code.gs`, `ManualAccess.gs`, `uat/SetupUji.gs`.
-   Jalankan `setupUji` (salin secret dan akun dari Execution log), lalu Deploy → Web app (Execute as: Me; access: Anyone).
+   Jalankan `setupUji` (secret dan akun ada di Execution log), lalu Deploy → Web app (Execute as: Me; access: Anyone).
    `SetupUji.gs` tidak boleh dipasang di Production.
-3. Vercel → `hr-2` → Environment Variables → baris Preview branch ini: ganti nilai `RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY`
-   (service_role **Development**), `GOOGLE_SCRIPT_SECRET`, dan `GOOGLE_SCRIPT_URL`.
+3. Env Preview khusus branch ini (sudah dibuat di Vercel): `RECRUITMENT_SUPABASE_URL`, `..._SERVICE_ROLE_KEY`,
+   `GOOGLE_SCRIPT_URL`, `GOOGLE_SCRIPT_SECRET`; `ADMIN_SESSION_SECRET` sudah terisi.
+4. Redeploy Preview, buat Shareable Link, smoke test jalur ERP dan manual, periksa salinan di Sheets.
 
 Kunci dan password diisi langsung di layanannya, **jangan dikirim lewat chat**.
-
-**Sesudahnya (pelaksana):** redeploy Preview, buat Shareable Link, smoke test jalur ERP dan manual, periksa salinan Sheets.
-Verifikasi: dashboard hanya berisi data dummy; undangan percobaan muncul di `hr2_manual_invitations` Development.
 
 ## Aktivasi Production (perlu persetujuan Owner, belum dilakukan)
 **Persiapan:**

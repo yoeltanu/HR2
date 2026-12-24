@@ -1,4 +1,4 @@
--- Data dummy uji coba HRGA. HANYA untuk project Rekrutmen DEVELOPMENT (oypvqcgpzzpjmzghucby), JANGAN di Production.
+-- Data dummy uji coba HRGA. HANYA untuk database uji/development yang terisolasi, JANGAN di Production.
 -- Aman diulang; hanya menyentuh 1 posisi, 2 kandidat, dan 1 penugasan ber-ID tetap di bawah ini.
 begin;
 insert into hiring_positions (id, division_id, title, slug)
