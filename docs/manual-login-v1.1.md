@@ -52,14 +52,16 @@ Batas bukti: database diuji pada Postgres + PostgREST lokal (bukan Supabase); `C
 tiruan layanan Google. **Spreadsheet, Apps Script, `LockService`, dan format sel asli belum diuji.**
 
 ## Blocker penyediaan (keputusan Owner)
-HR2 belum punya database sendiri. Yang sudah diperiksa: env Vercel HR2 hanya berisi database rekrutmen ERP dan Google Sheets;
-project Supabase yang terlihat (ERP2, erp2-staging, gpis, satu project lama nonaktif) milik sistem lain atau tidak diketahui
-isinya; paket Free membatasi 2 project aktif dan ERP2 + gpis sudah aktif.
+Kode sudah memakai penyimpanan utama HR2 yang terpisah, tetapi **database-nya belum ada**. Diperiksa 24 Des 2026:
+env Vercel HR2 hanya berisi database rekrutmen dan Apps Script; organisasi Supabase yang terlihat berpaket **Free**, berisi
+ERP2 dan gpis (aktif) serta erp2-staging dan satu project lama (nonaktif). Database rekrutmen tidak ada di daftar itu
+(diduga di akun lain).
 
 | Opsi | Catatan |
 |---|---|
-| **A (disarankan):** project Supabase baru khusus HR2 | Memenuhi kemandirian. Perlu kuota: upgrade paket (berbayar), atau project di akun/organisasi Free lain. |
-| B: tabel `hr2_manual_*` di database rekrutmen | Tanpa biaya, tetapi satu database dengan data rekrutmen ERP; bila database itu mati, login manual ikut mati. Tidak sesuai arahan Owner saat ini. |
+| **A (disarankan):** project Supabase khusus HR2 | Memenuhi kemandirian. Perlu slot: akun/organisasi Free yang masih punya slot, atau upgrade berbayar. Kode tidak berubah, cukup SQL + 2 env. |
+| B: tabel `hr2_manual_*` di database rekrutmen | Tanpa biaya, tetapi tidak terpisah dari data rekrutmen. Bertentangan dengan arahan Owner. |
+| C: tabel `hr2_manual_*` di database ERP2 | Tanpa biaya dan terpisah dari data rekrutmen, tetapi HR2 harus memegang service-role key ERP2 (membuka seluruh data ERP, termasuk payroll) dan ikut mati bila database ERP2 mati. Tidak disarankan. |
 
 ## Aktivasi (perlu persetujuan Owner, belum dilakukan)
 **Persiapan:**

@@ -34,7 +34,8 @@ const api = (path, init = {}) =>
   fetch(`${target}/${path}`, { ...init, headers: { "Content-Type": "application/json", Prefer: "return=representation", ...(init.headers || {}) } }).then((r) => r.json());
 
 async function seed(status = "started") {
-  const [c] = await api("recruitment_candidates", { method: "POST", body: JSON.stringify({ full_name: "Budi Test", email: `b${Math.random()}@x.id`, phone_number: "6281200000001" }) });
+  const [p] = await api("hiring_positions", { method: "POST", body: JSON.stringify({ division_id: crypto.randomUUID(), title: "Posisi IT", slug: `it-${crypto.randomUUID()}` }) });
+  const [c] = await api("recruitment_candidates", { method: "POST", body: JSON.stringify({ position_id: p.id, full_name: "Budi Test", email: `b${Math.random()}@x.id`, phone_number: "6281200000001" }) });
   const [a] = await api("recruitment_test_assignments", { method: "POST", body: JSON.stringify({ candidate_id: c.id, test_type: "hr2", status, config: { level: 2 } }) });
   return { c, a };
 }
