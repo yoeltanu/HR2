@@ -21,6 +21,11 @@ async function callScript(action: string, payload: Record<string, unknown>, time
   return data as { success: boolean; code?: string };
 }
 
+/** Melempar bila status akun tidak bisa diperiksa (fail closed). */
+export async function isActiveAdmin(actor: string): Promise<boolean> {
+  return (await callScript("checkAdminActive", { actor }, 30000)).success;
+}
+
 /** Melempar bila wewenang tidak bisa diperiksa (fail closed). */
 export async function isInvitationManager(actor: string): Promise<boolean> {
   return (await callScript("checkInvitationManager", { actor }, 30000)).success;

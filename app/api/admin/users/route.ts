@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest, readAdminUser } from "@/lib/utils/adminSession";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
 import {
   addAdminUserToGoogleSheets,
   getAdminUsersFromGoogleSheets,
@@ -8,14 +8,9 @@ import {
   updateAdminUserToGoogleSheets
 } from "@/lib/storage/googleSheets";
 
-function requireAdmin(request: NextRequest) {
-  return isAdminRequest(request);
-}
-
 export async function GET(request: NextRequest) {
-  if (!requireAdmin(request)) {
-    return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
   if (!isGoogleSheetsConfigured()) {
     return NextResponse.json({
@@ -30,9 +25,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!requireAdmin(request)) {
-    return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
   const body = await request.json();
 
@@ -44,10 +38,7 @@ export async function POST(request: NextRequest) {
     }, { status: 400 });
   }
 
-  const actor = readAdminUser(request);
-  if (!actor) {
-    return NextResponse.json({ success: false, message: "Silakan login ulang." }, { status: 401 });
-  }
+  const { actor } = auth;
 
   if (body.action === "add") {
     const data = await addAdminUserToGoogleSheets({

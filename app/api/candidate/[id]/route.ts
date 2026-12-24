@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest } from "@/lib/utils/adminSession";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
 import { fetchCandidateDetailFromGoogleSheets } from "@/lib/storage/googleSheets";
 import { getResult, isManualStoreConfigured } from "@/lib/storage/manualStore";
 
@@ -11,17 +11,8 @@ export async function GET(
     };
   }
 ) {
-  const isAdmin = isAdminRequest(request);
-
-  if (!isAdmin) {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Unauthorized"
-      },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
   // Hasil manual hanya dibaca dari database HR2, bukan dari salinan Sheets.
   if (context.params.id.startsWith("MAN-")) {

@@ -3,6 +3,9 @@
 const MANAGER_ROLES = ["hrga", "superadmin"];
 
 function handleManualAction(action, body) {
+  if (action === "checkAdminActive") {
+    return activeAdmin_(body.actor) ? { success: true } : { success: false, code: "inactive" };
+  }
   if (action === "checkInvitationManager") {
     const by = activeAdmin_(body.actor);
     return by && MANAGER_ROLES.indexOf(by.role) !== -1 ? { success: true } : { success: false, code: "forbidden" };

@@ -24,6 +24,7 @@ create table public.hr2_manual_invitations (
   status text not null default 'active' check (status in ('active', 'used', 'revoked', 'expired')),
   created_by text not null,
   created_at timestamptz not null default now(),
+  started_at timestamptz, -- login pertama peserta; dipakai untuk status "Sedang mengerjakan"
   revoked_at timestamptz,
   used_at timestamptz
 );

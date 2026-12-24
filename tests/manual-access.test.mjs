@@ -54,6 +54,17 @@ test("secret belum dikonfigurasi: semua permintaan ditolak, termasuk secret koso
   assert.equal(gas.table("Candidates").length, 0);
 });
 
+test("status akun aktif dibaca langsung: penonaktifan berlaku seketika", () => {
+  const gas = newGas();
+  gas.addUser("lihat", "rahasia-uji-panjang", "admin");
+  gas.addUser("lama", "rahasia-uji-panjang", "hrga", false);
+  const active = (actor) => gas.post({ action: "checkAdminActive", actor }).success;
+  assert.equal(active("lihat"), true);
+  assert.equal(active("lama"), false);
+  assert.equal(active("tidak-ada"), false);
+  assert.equal(active(""), false);
+});
+
 test("secret salah ditolak", () => {
   const gas = newGas();
   assert.equal(gas.post({ action: "checkInvitationManager", actor: "hr", secret: "lain" }).success, false);

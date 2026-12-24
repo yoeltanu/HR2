@@ -13,9 +13,10 @@ Fitur ini **hanya untuk kandidat luar yang belum terdaftar di ERP**. Kandidat ya
 | Undangan level 2 | UJI Peserta 2 | 08550000002 | uji2@luar.test | berhasil |
 | Undangan level 3 | UJI Peserta 3 | 08550000003 | uji3@luar.test | berhasil |
 | Cabut / batas waktu | UJI Peserta 4 | 08550000004 | uji4@luar.test | ditolak setelah dicabut |
-| Sudah terdaftar di ERP | Kandidat Satu | 081300000001 | satu@contoh.test | **ditolak** |
-| Login jalur ERP | Kandidat Empat | 081300000004 | (tidak perlu) | bisa mengerjakan |
+| Sudah terdaftar di ERP | UJI Kandidat ERP | 085550000011 | uji.erp@contoh.test | **undangan ditolak** |
+| Login jalur ERP | UJI Kandidat ERP | 085550000011 | (tidak perlu) | bisa mengerjakan |
 
+Akun uji: `uji-hrga` (boleh mengelola undangan) dan `uji-admin` (hanya melihat). Untuk uji penonaktifan, buat juga satu akun `superadmin` uji. Password diberikan terpisah.
 Nomor di atas fiktif: **jangan tekan "Kirim via WhatsApp"**, cukup salin pesan. Setelah selesai, hapus hasil uji dari
 Dashboard dengan **Hapus Terpilih**.
 
@@ -24,6 +25,8 @@ Dashboard dengan **Hapus Terpilih**.
    sudah login, logout dulu. Akun admin lain akan ditolak; minta superadmin mengatur peran Anda di **Admin Users**.
 2. Isi nama, nomor WhatsApp, email, posisi, level tes, dan batas waktu.
 3. Klik **Buat undangan**. Sistem mengecek ERP lebih dulu.
+Di daftar bawah, kolom **Status** menunjukkan: **Belum mulai**, **Sedang mengerjakan**, **Selesai**, **Dicabut**, atau
+**Kedaluwarsa**.
 4. Klik **Kirim via WhatsApp** atau **Salin pesan**. **Kode hanya tampil sekali.** Bila hilang: cabut undangan, buat baru.
 
 **Batas waktu** adalah batas terakhir tes harus **terkirim**, bukan batas mulai. Beri waktu cukup (lama tes 20–40 menit
@@ -44,7 +47,8 @@ Di **Detail** hasil manual, kolom Sumber berisi "Undangan manual".
 Hasil manual **tidak** masuk ke ERP.
 
 ## D. Mencabut undangan
-Di **Undangan Manual**, klik **Cabut**. **Wajib** dilakukan bila kemudian diketahui peserta sudah terdaftar di ERP.
+Di **Undangan Manual**, klik **Cabut**. Bila peserta ternyata sudah terdaftar di ERP, sistem mencabut undangannya saat ia
+mencoba login; bila ia sudah telanjur masuk, cabut secara manual.
 Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 
 **Hati-hati bila peserta sedang mengerjakan:** mencabut lalu membuat undangan baru membuat peserta harus menekan
@@ -60,7 +64,10 @@ Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 - [ ] Kode yang salah, dicabut, atau lewat batas waktu **ditolak**.
 - [ ] Login dengan kode yang sudah dipakai **ditolak**.
 - [ ] Satu kandidat ERP masih bisa login dan mengirim tes seperti biasa.
-- [ ] Akun admin biasa **tidak bisa** membuat, melihat, atau mencabut undangan.
+- [ ] Akun `uji-admin` **tidak bisa** membuat, melihat, atau mencabut undangan.
+- [ ] Setelah peserta login, statusnya berubah menjadi **Sedang mengerjakan**, lalu **Selesai** setelah mengirim.
+- [ ] Login `uji-admin` di browser lain, lalu nonaktifkan akunnya (login sebagai superadmin, menu **Admin Users**): halaman
+      Dashboard miliknya **langsung ditolak** saat dimuat ulang. (Perlu satu akun `superadmin` uji.)
 - [ ] `admin` / `admin123` **tidak bisa** login.
 - [ ] Filter ERP, Manual, dan Data lama menampilkan hasil yang benar.
 - [ ] Buka sheet `Candidates`: setiap hasil manual muncul **satu kali** (ID berawalan `MAN-`), isiannya tersimpan sebagai teks.
@@ -76,6 +83,9 @@ Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 | Nomor ini masih punya undangan aktif | Cabut yang lama dulu. |
 | Hanya administrator HRGA yang boleh mengelola undangan | Minta superadmin mengatur peran akun Anda. |
 | Silakan login ulang | Logout, lalu login lagi. |
+| Akun tidak aktif | Minta superadmin mengaktifkan akun. |
+| Status akun admin tidak bisa diperiksa | Tunggu sebentar, muat ulang. Bila berlanjut, hubungi developer. |
+| Anda terdaftar di ERP (pada peserta) | Tugaskan tes dari ERP. |
 | Layanan login manual belum tersedia | Hubungi developer (tabel manual, database, atau Apps Script belum siap). |
 | Ada pengerjaan lain yang belum selesai di perangkat ini | Pakai perangkat atau jendela privat lain. |
 

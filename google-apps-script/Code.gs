@@ -148,7 +148,7 @@ function doPost(e) {
     }
 
     // Undangan login manual (ManualAccess.gs).
-    if (action === "checkInvitationManager" || action === "copyManualResult") {
+    if (action === "checkAdminActive" || action === "checkInvitationManager" || action === "copyManualResult") {
       return jsonResponse(handleManualAction(action, body));
     }
 

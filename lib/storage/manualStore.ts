@@ -14,6 +14,7 @@ export interface Invitation {
   deadlineAt: string;
   status: "active" | "used" | "revoked" | "expired";
   createdAt: string;
+  startedAt: string | null;
 }
 
 export interface StoredResult {
@@ -90,12 +91,13 @@ const toInvitation = (row: any): Invitation => ({
   level: row.level,
   deadlineAt: row.deadline_at,
   status: row.status,
-  createdAt: row.created_at
+  createdAt: row.created_at,
+  startedAt: row.started_at ?? null
 });
 
 /** null = nomor ini masih punya undangan aktif. */
 export async function createInvitation(
-  inv: Omit<Invitation, "status" | "createdAt">,
+  inv: Omit<Invitation, "status" | "createdAt" | "startedAt">,
   codeHash: string,
   actor: string
 ): Promise<Invitation | null> {
@@ -139,6 +141,15 @@ export async function getInvitation(id: string): Promise<Invitation | null> {
 export async function findInvitation(codeHash: string, whatsapp: string): Promise<Invitation | null> {
   const [row] = await db(`hr2_manual_invitations?code_hash=eq.${encodeURIComponent(codeHash)}&whatsapp=eq.${encodeURIComponent(whatsapp)}`);
   return row ? toInvitation(row) : null;
+}
+
+/** Hanya login pertama yang dicatat. */
+export async function markStarted(id: string): Promise<void> {
+  if (!isUuid(id)) return;
+  await db(`hr2_manual_invitations?id=eq.${id}&status=eq.active&started_at=is.null`, {
+    method: "PATCH",
+    body: JSON.stringify({ started_at: new Date().toISOString() })
+  });
 }
 
 export async function revokeInvitation(id: string): Promise<"ok" | "used" | "not_found"> {

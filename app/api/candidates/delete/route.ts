@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { readAdminUser } from "@/lib/utils/adminSession";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
 import { isManualCandidateId, isManualStoreConfigured, softDeleteResults } from "@/lib/storage/manualStore";
 import {
   deleteCandidatesFromGoogleSheets,
@@ -8,14 +8,9 @@ import {
 } from "@/lib/storage/googleSheets";
 
 export async function DELETE(request: NextRequest) {
-  const actor = readAdminUser(request);
-
-  if (!actor) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized" },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
+  const { actor } = auth;
 
   try {
     const body = await request.json();

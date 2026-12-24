@@ -9,7 +9,7 @@ const empty = { fullName: "", whatsapp: "", email: "", position: "", other: "", 
 const input = "w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-cyan-500";
 
 const statusLabel = (i: Invitation) =>
-  i.status === "used" ? "Selesai" : i.status === "revoked" ? "Dicabut" : i.status === "expired" || Date.parse(i.deadlineAt) <= Date.now() ? "Kedaluwarsa" : "Aktif";
+  i.status === "used" ? "Selesai" : i.status === "revoked" ? "Dicabut" : i.status === "expired" || Date.parse(i.deadlineAt) <= Date.now() ? "Kedaluwarsa" : i.startedAt ? "Sedang mengerjakan" : "Belum mulai";
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
 
@@ -38,6 +38,12 @@ export default function InvitationsPage() {
     setPositions(getActivePositions().map((p) => p.label));
     setLevels(getActiveLevels());
     load();
+  }, [load]);
+
+  // Pantau status pengerjaan tanpa perlu memuat ulang halaman.
+  useEffect(() => {
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const set = (key: keyof typeof empty) => (event: { target: { value: string } }) =>

@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest } from "@/lib/utils/adminSession";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
 import {
   fetchSettingsFromGoogleSheets,
   updateSettingToGoogleSheets,
@@ -9,14 +9,8 @@ import {
 import { DEFAULT_WHATSAPP_TEMPLATE } from "@/lib/utils/whatsapp";
 
 export async function GET(request: NextRequest) {
-  const isAdmin = isAdminRequest(request);
-
-  if (!isAdmin) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized" },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
   if (!isGoogleSheetsConfigured()) {
     return NextResponse.json({
@@ -54,14 +48,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const isAdmin = isAdminRequest(request);
-
-  if (!isAdmin) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized" },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
   try {
     const body = await request.json();

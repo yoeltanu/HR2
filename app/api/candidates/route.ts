@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest } from "@/lib/utils/adminSession";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
 import {
   fetchCandidatesFromGoogleSheets,
   isGoogleSheetsConfigured
@@ -8,19 +8,11 @@ import { isManualStoreConfigured, listResults } from "@/lib/storage/manualStore"
 import { copyResultToSheet } from "@/lib/storage/manualSheets";
 import { mergeRows } from "@/lib/storage/candidateList";
 
-export const maxDuration = 40;
+export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
-  if (!isAdminRequest(request)) {
-    return NextResponse.json(
-      {
-        success: false,
-        source: "next-auth-cookie",
-        message: "Unauthorized"
-      },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
   const sheets = isGoogleSheetsConfigured();
   const store = isManualStoreConfigured();

@@ -156,6 +156,29 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   const erpStill = await api(bad.request, "/api/candidate-login", { fullName: "Kandidat Empat", whatsapp: "081300000004" });
   rec("Percobaan berulang dibatasi (429), login ERP tidak ikut terblokir", last === 429 && erpStill.status === 200, `${last}/${erpStill.status}`);
 
+  // ---------- Status pengerjaan & prioritas ERP ----------
+  const statusOf = async (name) => {
+    await admin.goto(B + "/admin/invitations");
+    const row = admin.locator("table tbody tr", { hasText: name });
+    await row.waitFor({ timeout: 15000 });
+    return row.innerText();
+  };
+  rec("Status sebelum login: Belum mulai", /Belum mulai/.test(await statusOf("Peserta 3")));
+  // Konteks baru: konteks "bad" sedang dibatasi (429).
+  const fresh = await newPage(browser);
+  const loginFresh = (whatsapp, code) => api(fresh.request, "/api/manual/login", { whatsapp, code });
+  await loginFresh(inv[3].phone, inv[3].code);
+  rec("Status setelah peserta masuk: Sedang mengerjakan", /Sedang mengerjakan/.test(await statusOf("Peserta 3")));
+  if (SHOTS) await admin.screenshot({ path: SHOTS + "/hrga-status.png", fullPage: true });
+
+  const r9 = await post(invite(9));
+  sql("insert into recruitment_candidates (position_id, full_name, email, phone_number) values ('00000000-0000-4000-8000-000000000001', 'Belakangan Daftar', 'baru@contoh.test', '628550000009')");
+  const erpNow = await loginFresh("08550000009", r9.body.code);
+  rec("Kemudian terdaftar di ERP: login manual ditolak dan undangan dicabut",
+    erpNow.status === 403 && /ERP/.test(erpNow.body.message)
+    && own(`select status from hr2_manual_invitations where id = '${r9.body.invitation.id}'`) === "revoked", `${erpNow.status}`);
+  sql("delete from recruitment_candidates where phone_number = '628550000009'");
+
   // ---------- Pengerjaan lengkap level 1-3, tabel rekrutmen ERP tidak bisa diakses ----------
   await toggle("/__erp?down=1");
   const payloads = {};
@@ -288,11 +311,30 @@ const submitBtn = (page) => page.getByRole("button", { name: /Submit Final|Submi
   rec("Database ERP: hasil historis & pelamar tidak berubah",
     erpBefore.slice(0, 32) === erpSnapshot().slice(0, 32) && erpBefore.slice(64) === erpSnapshot().slice(64));
   rec("Sheets: salinan tertunda terisi saat dashboard dibuka, tanpa baris ganda", (await sheetCopies()).length === 4 && (await sheetCopies(inv[2].id)).length === 1);
-  await toggle("/__gas?down=1");
+  await toggle("/__gas?down=data");
   const partial = (await api(admin.request, "/api/candidates", undefined, "get")).body;
   rec("Sheets mati: dashboard tetap menampilkan hasil manual dari database utama + peringatan",
     partial.success === true && /Sheets/.test(partial.warning) && partial.candidates.filter((c) => c.result_source === "manual").length === 4);
+  await toggle("/__gas?down=1");
+  rec("Status akun tidak bisa diperiksa: data sensitif ditolak",
+    (await api(admin.request, "/api/candidates", undefined, "get")).status === 503
+    && (await api(admin.request, "/api/candidate/MAN-" + inv[2].id, undefined, "get")).status === 503);
   await toggle("/__gas?down=0");
+
+  // Admin dinonaktifkan selagi sesinya masih berlaku.
+  const boss = await newPage(browser);
+  await api(boss.request, "/api/admin/login", { username: "bos", password: "rahasia-bos-uji" });
+  rec("Sebelum dinonaktifkan: admin bisa membaca hasil", (await api(staff.request, "/api/candidates", undefined, "get")).status === 200);
+  await api(boss.request, "/api/admin/users", { action: "update", username: "staf", active: false });
+  const statuses = [
+    await api(staff.request, "/api/candidates", undefined, "get"),
+    await api(staff.request, "/api/candidate/MAN-" + inv[2].id, undefined, "get"),
+    await api(staff.request, "/api/candidates/delete", { candidateIds: ["MAN-" + inv[2].id] }, "delete"),
+    await api(staff.request, "/api/admin/users", undefined, "get"),
+    await api(staff.request, "/api/settings", undefined, "get")
+  ].map((r) => r.status);
+  rec("Admin dinonaktifkan: sesi lama langsung ditolak di semua data sensitif",
+    statuses.every((s) => s === 401) && (await manualRows(inv[2].id)).length === 1, statuses.join(","));
   await toggleDb(1);
   const noOwn = (await api(admin.request, "/api/candidates", undefined, "get")).body;
   rec("Database rekrutmen mati: salinan Sheets tidak dipakai sebagai pengganti", /manual/.test(noOwn.warning) && !noOwn.candidates.some((c) => String(c.candidate_id).startsWith("MAN-")));
