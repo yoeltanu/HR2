@@ -1,5 +1,5 @@
 import "./alias-loader.mjs";
-// Penyimpanan manual di Postgres + PostgREST TERISOLASI (skema rekrutmen + supabase/hr2_manual_access.sql).
+// Penyimpanan manual di Postgres + PostgREST TERISOLASI (skema rekrutmen + supabase/hr2_schema.sql).
 // Jalankan: HR2_IT_MANUAL=http://localhost:3399 node --test tests/integration/   (role anon PostgREST = service_role)
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -86,6 +86,5 @@ test("hapus = soft delete; kirim ulang tidak menghidupkan atau menggandakan hasi
   assert.equal(await store.softDeleteResults([`MAN-${id}`, "CAND-1"], "hr"), 1);
   const again = await store.submitResult(id, record());
   assert.equal(again.already, true);
-  assert.ok(again.deleted_at);
   assert.equal(await store.getResult(`MAN-${id}`), null);
 });

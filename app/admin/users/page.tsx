@@ -139,7 +139,7 @@ export default function AdminUsersPage() {
             Admin Users
           </h1>
           <p className="mt-2 text-slate-600">
-            Kelola admin yang bisa login di Vercel melalui Google Sheets.
+            Kelola admin yang bisa login di Vercel.
           </p>
 
           {message && (

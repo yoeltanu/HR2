@@ -9,11 +9,7 @@ const MAX_AGE_MS = ADMIN_MAX_AGE_SECONDS * 1000;
 const MAX_CLOCK_SKEW_MS = 60 * 1000;
 
 function getSecret(): string {
-  return (
-    (process.env.ADMIN_SESSION_SECRET || "").trim() ||
-    (process.env.GOOGLE_SCRIPT_SECRET || "").trim() ||
-    (process.env.ADMIN_PASSWORD || "").trim()
-  );
+  return (process.env.ADMIN_SESSION_SECRET || "").trim();
 }
 
 function sign(secret: string, payload: string): string {

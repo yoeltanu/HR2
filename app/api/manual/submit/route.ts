@@ -5,9 +5,6 @@ import { RETRY_MESSAGE } from "@/lib/submit/processSubmit";
 import { readInvitationToken } from "@/lib/utils/adminSession";
 import { validateAssessmentPayload } from "@/lib/utils/validation";
 import { getInvitation, submitResult } from "@/lib/storage/manualStore";
-import { copyResultToSheet } from "@/lib/storage/manualSheets";
-
-export const maxDuration = 30;
 
 const fail = (status: number, message: string) => NextResponse.json({ success: false, message }, { status });
 
@@ -20,8 +17,7 @@ const REJECTED: Record<string, string> = {
 };
 
 /**
- * Submit jalur undangan manual. Mesin skor sama dengan jalur ERP. Hasil disimpan di database HR2 (tidak dikirim ke ERP);
- * salinan ke Google Sheets best effort: kegagalannya tidak menggagalkan submit.
+ * Submit jalur undangan manual. Mesin skor sama dengan jalur ERP. Hasil disimpan di tabel hr2_manual_results (tidak dikirim ke ERP).
  */
 export async function POST(request: Request) {
   const payload = (await request.json().catch(() => null)) as AssessmentPayload | null;
@@ -57,7 +53,6 @@ export async function POST(request: Request) {
 
     const data = await submitResult(invitationId, buildAssessmentRecord(payload));
     if (!data.record) return fail(403, REJECTED[data.code ?? ""] ?? REJECTED.invalid);
-    if (!data.sheet_synced_at && !data.deleted_at) await copyResultToSheet(data.record);
     return NextResponse.json({ success: true, already: Boolean(data.already), record: data.record });
   } catch (error) {
     console.error("[api/manual/submit]", error instanceof Error ? error.message : error);

@@ -1,12 +1,22 @@
-// Server only. Daftar dashboard = baris Google Sheets (ERP & data lama) + hasil manual dari tabel hr2_manual_results.
-// Baris "MAN-…" di Sheets hanyalah salinan dan tidak pernah dipakai sebagai sumber.
+// Server only, tanpa I/O. Menyatukan hasil ERP, manual, dan data lama menjadi satu daftar tanpa duplikasi.
 import type { CandidateSummaryRow } from "@/types/candidate";
-import type { StoredResult } from "@/lib/storage/manualStore";
 
-export function manualSummaryRow({ candidate_id, created_at, record }: StoredResult): CandidateSummaryRow {
-  const c = record.candidate;
+export interface ResultRow {
+  candidate_id: string;
+  created_at: string;
+  record: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+export interface LegacyRow {
+  candidate_id: string;
+  origin: "erp" | "lama";
+  summary: Record<string, unknown>;
+}
+
+export function summaryRow(source: "erp" | "manual", { candidate_id, created_at, record }: ResultRow): CandidateSummaryRow {
+  const c = record.candidate ?? {};
   return {
-    result_source: "manual",
+    result_source: source,
     candidate_id,
     created_at: record.created_at || created_at,
     full_name: c.fullName,
@@ -18,7 +28,7 @@ export function manualSummaryRow({ candidate_id, created_at, record }: StoredRes
     education: c.education,
     last_experience: c.lastExperience,
     source: c.source,
-    assessment_level: String(c.assessmentLevel),
+    assessment_level: String(c.assessmentLevel ?? ""),
     disc_type: record.disc?.type,
     disc_fit_score: record.disc?.fitScore,
     iq_score: record.iq?.percentageScore,
@@ -31,8 +41,19 @@ export function manualSummaryRow({ candidate_id, created_at, record }: StoredRes
   };
 }
 
-export function mergeRows(sheetRows: { candidate_id?: unknown; created_at?: unknown }[], manual: StoredResult[]) {
-  return [...sheetRows.filter((row) => !String(row.candidate_id).startsWith("MAN-")), ...manual.map(manualSummaryRow)].sort(
-    (a, b) => String(a.created_at).localeCompare(String(b.created_at)) // urutan seperti sheet: terlama dulu
+/** Hasil ERP menang atas salinan lama dengan ID yang sama; yang dihapus (hidden) tidak muncul dari sumber mana pun. */
+export function mergeRows(erp: ResultRow[], manual: ResultRow[], legacy: LegacyRow[], hidden: Set<string>) {
+  const seen = new Set(hidden);
+  const rows: CandidateSummaryRow[] = [];
+  const add = (row: CandidateSummaryRow) => {
+    if (seen.has(row.candidate_id)) return;
+    seen.add(row.candidate_id);
+    rows.push(row);
+  };
+  manual.forEach((item) => add(summaryRow("manual", item)));
+  erp.forEach((item) => add(summaryRow("erp", item)));
+  legacy.forEach((item) =>
+    add({ ...item.summary, candidate_id: item.candidate_id, result_source: item.origin } as CandidateSummaryRow)
   );
+  return rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))); // terlama dulu
 }

@@ -89,7 +89,7 @@ function rowToRecord(row: any): AssessmentRecord {
       recommendation: String(row.disc_recommendation || "-"),
       interpretation: {
         title: "DISC " + String(row.disc_type || "-"),
-        summary: String(row.summary || row.disc_summary || "Data detail DISC dari Google Sheets belum lengkap."),
+        summary: String(row.summary || row.disc_summary || "Data detail DISC dari data lama belum lengkap."),
         strengths: [],
         risks: [],
         managementTips: [],
@@ -122,7 +122,7 @@ function rowToRecord(row: any): AssessmentRecord {
       redFlags: String(row.iq_red_flags || "")
         .split(" | ")
         .filter(Boolean),
-      summary: String(row.iq_summary || "Data detail cognitive dari Google Sheets belum lengkap."),
+      summary: String(row.iq_summary || "Data detail cognitive dari data lama belum lengkap."),
       changeCount: 0,
       timedOut: false
     },

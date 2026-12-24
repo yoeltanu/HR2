@@ -7,11 +7,8 @@ import {
   getHr2AssignmentContext,
   isSupabaseConfigured,
   saveHr2Result,
-  recordFromStored,
-  claimSheetsCopy,
-  finishSheetsCopy
+  recordFromStored
 } from "@/lib/storage/supabaseResults";
-import { isGoogleSheetsConfigured, submitToGoogleSheets } from "@/lib/storage/googleSheets";
 import { processSubmit } from "@/lib/submit/processSubmit";
 
 export async function POST(request: Request) {
@@ -32,11 +29,7 @@ export async function POST(request: Request) {
       getContext: getHr2AssignmentContext,
       saveToErp: saveHr2Result,
       recordFromStored,
-      claimSheets: claimSheetsCopy,
-      finishSheets: finishSheetsCopy,
       buildRecord: buildAssessmentRecord,
-      isSheetsConfigured: isGoogleSheetsConfigured,
-      saveToSheets: submitToGoogleSheets,
       isPermanent: (error) => error instanceof PermanentSyncError
     });
     return NextResponse.json(outcome.body, { status: outcome.status });

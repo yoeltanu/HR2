@@ -108,17 +108,14 @@ const asgStatus = (phone) => sql(`select a.status from recruitment_test_assignme
     const draftKept = await page.evaluate(() => !!localStorage.getItem("hr_assessment_candidate_draft"));
     rec("Gangguan koneksi: tidak ada sukses palsu, tetap di halaman tes", stillOnIq && /Hasil belum tersimpan/.test(alertMsg), alertMsg.slice(0, 60));
     rec("Gangguan koneksi: jawaban & draft tidak hilang", ans1 >= 1 && draftKept, `iqAnswers=${ans1}`);
-    rec("Gangguan koneksi: tidak ada hasil/Sheets/status berubah", resultFor("6281300000005").startsWith("0|") && asgStatus("6281300000005") !== "submitted" && (await (await fetch("http://127.0.0.1:3397")).json()).filter(g => g.level === 2).length === 1, "(1 baris Sheets L2 berasal dari Kandidat Dua)");
+    rec("Gangguan koneksi: tidak ada hasil/status berubah", resultFor("6281300000005").startsWith("0|") && asgStatus("6281300000005") !== "submitted");
     // pulih -> retry
     await fetch("http://127.0.0.1:3398/__fail?on=0");
     await page.getByRole("button", { name: /Submit Final/ }).click();
     let ok = true; try { await page.waitForURL("**/test/completed", { timeout: 20000 }); } catch { ok = false; }
     rec("Retry setelah pulih: submit berhasil, hasil di ERP", ok && resultFor("6281300000005").startsWith("1|") && asgStatus("6281300000005") === "submitted");
-    // submit ulang langsung via API (double submit) -> tidak duplikat
-    const sheets = await (await fetch("http://127.0.0.1:3397")).json();
-    const per = {}; sheets.forEach(g => per[g.id] = (per[g.id] || 0) + 1);
-    rec("Google Sheets (stub): 1 baris per hasil (4 hasil), tanpa duplikat", sheets.length === 4 && Object.values(per).every(n => n === 1), `rows=${sheets.length}`);
-    rec("Sheets claim state di ERP = synced untuk semua hasil", sql("select count(*) from recruitment_test_results where details->>'sheets_state'='synced'") === "4");
+    rec("Profil isian peserta tersimpan bersama hasil ERP", sql("select count(*) from recruitment_test_results where details->'candidate'->>'fullName' like 'Kandidat%'") === "4");
+    rec("Tidak ada penanda Google Sheets pada hasil baru", sql("select count(*) from recruitment_test_results where details ? 'sheets_state'") === "0");
   }
   await browser.close();
   const failed = out.filter(o => !o.ok);

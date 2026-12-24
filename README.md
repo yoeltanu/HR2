@@ -67,7 +67,7 @@ Assessment terdiri dari:
 
 ### Storage
 
-- Google Sheets via Google Apps Script.
+- Supabase (project rekrutmen). Lihat `docs/supabase-only.md`.
 - Fallback Demo Mode memakai localStorage.
 - Sample dummy database untuk dashboard demo.
 
@@ -87,18 +87,17 @@ Frontend:
 Backend:
 
 - Next.js API Routes
-- Google Apps Script endpoint
-- Google Sheets sebagai database awal
+- Supabase PostgREST (server-only)
 
 Authentication:
 
-- Admin password dari environment variable
-- Session admin sederhana memakai localStorage + cookie sederhana
+- Akun admin/HRGA di Supabase (password scrypt)
+- Cookie sesi bertanda tangan (`ADMIN_SESSION_SECRET`)
 
 Deployment:
 
 - Vercel
-- Google Sheets + Apps Script
+- Supabase
 
 ---
 

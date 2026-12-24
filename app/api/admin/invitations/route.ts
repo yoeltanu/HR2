@@ -1,17 +1,16 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { readAdminUser } from "@/lib/utils/adminSession";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
 import { normalizePhone } from "@/lib/utils/phone";
 import { isRegisteredInErp, isSupabaseConfigured } from "@/lib/storage/supabaseResults";
 import { createInvitation, isManualStoreConfigured, listInvitations, revokeInvitation } from "@/lib/storage/manualStore";
-import { MANUAL_UNAVAILABLE_MESSAGE, isInvitationManager } from "@/lib/storage/manualSheets";
 
 // Tanpa 0/O, 1/I/L agar tidak salah ketik.
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const fail = (status: number, message: string) => NextResponse.json({ success: false, message }, { status });
 
-const RELOGIN = "Silakan login ulang.";
+const MANUAL_UNAVAILABLE_MESSAGE = "Fitur undangan belum siap. Coba lagi beberapa saat atau hubungi pengelola sistem.";
 const FORBIDDEN = "Hanya administrator HRGA yang boleh mengelola undangan.";
 
 function unavailable(error: unknown) {
@@ -21,15 +20,11 @@ function unavailable(error: unknown) {
 
 /** Sesi sah + akun aktif berperan HRGA/superadmin + penyimpanan HR2 siap. */
 async function authorize(request: NextRequest): Promise<{ actor: string } | { response: NextResponse }> {
-  const actor = readAdminUser(request);
-  if (!actor) return { response: fail(401, RELOGIN) };
-  try {
-    if (!(await isInvitationManager(actor))) return { response: fail(403, FORBIDDEN) };
-  } catch (error) {
-    return { response: unavailable(error) };
-  }
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth;
+  if (auth.role !== "hrga" && auth.role !== "superadmin") return { response: fail(403, FORBIDDEN) };
   if (!isManualStoreConfigured()) return { response: fail(503, MANUAL_UNAVAILABLE_MESSAGE) };
-  return { actor };
+  return { actor: auth.actor };
 }
 
 export async function GET(request: NextRequest) {
