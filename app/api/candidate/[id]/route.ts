@@ -26,7 +26,7 @@ export async function GET(
   // Hasil manual hanya dibaca dari database HR2, bukan dari salinan Sheets.
   if (context.params.id.startsWith("MAN-")) {
     try {
-      if (!isManualStoreConfigured()) throw new Error("Penyimpanan HR2 belum dikonfigurasi.");
+      if (!isManualStoreConfigured()) throw new Error("Database rekrutmen belum dikonfigurasi.");
       const result = await getResult(context.params.id);
       return NextResponse.json({ success: true, candidate: result?.record ?? null });
     } catch (error) {

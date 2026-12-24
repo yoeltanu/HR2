@@ -36,7 +36,7 @@ export async function DELETE(request: NextRequest) {
     if (manualIds.length && isManualStoreConfigured()) {
       manualDeleted = await softDeleteResults(manualIds, actor);
     } else if (manualIds.length) {
-      throw new Error("Penyimpanan HR2 belum dikonfigurasi.");
+      throw new Error("Database rekrutmen belum dikonfigurasi.");
     }
 
     if (!isGoogleSheetsConfigured()) {

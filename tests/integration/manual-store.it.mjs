@@ -1,6 +1,6 @@
 import "./alias-loader.mjs";
-// Penyimpanan manual di Postgres + PostgREST TERISOLASI dengan supabase/hr2_manual_access.sql (bukan production).
-// Jalankan: HR2_IT_MANUAL=http://localhost:3396 node --test tests/integration/   (role anon PostgREST = service_role)
+// Penyimpanan manual di Postgres + PostgREST TERISOLASI (skema rekrutmen + supabase/hr2_manual_access.sql).
+// Jalankan: HR2_IT_MANUAL=http://localhost:3399 node --test tests/integration/   (role anon PostgREST = service_role)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -22,8 +22,8 @@ if (!skip) {
     });
   });
   await new Promise((r) => server.listen(0, r));
-  process.env.HR2_SUPABASE_URL = `http://127.0.0.1:${server.address().port}`;
-  process.env.HR2_SUPABASE_SERVICE_ROLE_KEY = "local-it-key";
+  process.env.RECRUITMENT_SUPABASE_URL = `http://127.0.0.1:${server.address().port}`;
+  process.env.RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY = "local-it-key";
   store = await import("../../lib/storage/manualStore.ts");
   test.after(() => server.close());
 }

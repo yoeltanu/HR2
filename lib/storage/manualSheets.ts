@@ -3,7 +3,7 @@ import type { AssessmentRecord } from "@/types/assessment";
 import { markSheetSynced } from "@/lib/storage/manualStore";
 
 export const MANUAL_UNAVAILABLE_MESSAGE =
-  "Layanan login manual belum tersedia (database HR2 atau Apps Script belum dikonfigurasi/diperbarui).";
+  "Layanan login manual belum tersedia (tabel manual, database, atau Apps Script belum siap).";
 
 async function callScript(action: string, payload: Record<string, unknown>, timeoutMs: number) {
   const url = (process.env.GOOGLE_SCRIPT_URL || "").trim();

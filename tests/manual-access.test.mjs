@@ -1,5 +1,7 @@
+import "./integration/alias-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { loadGas } from "./e2e-local/gas-fake.mjs";
 
 process.env.GOOGLE_SCRIPT_SECRET = "s";
@@ -127,15 +129,24 @@ test("dashboard: hasil manual diambil dari sumber utama, salinan MAN- di Sheets 
   assert.equal(rows[1].result_source, "manual");
 });
 
-test("penyimpanan manual tidak pernah memakai database rekrutmen; ID tidak sah ditolak", () => {
-  process.env.RECRUITMENT_SUPABASE_URL = "http://erp";
-  process.env.RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY = "k";
+test("penyimpanan manual memakai koneksi rekrutmen (tanpa env baru); ID tidak sah ditolak", () => {
   assert.equal(isManualStoreConfigured(), false);
+  process.env.RECRUITMENT_SUPABASE_URL = "http://rekrutmen";
+  assert.equal(isManualStoreConfigured(), false, "pasangan setengah terisi = tertutup");
+  process.env.RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY = "k";
+  assert.equal(isManualStoreConfigured(), true);
   delete process.env.RECRUITMENT_SUPABASE_URL;
   delete process.env.RECRUITMENT_SUPABASE_SERVICE_ROLE_KEY;
   assert.equal(isUuid("1) or (1=1"), false);
   assert.equal(isManualCandidateId("MAN-00000000-0000-4000-8000-000000000000&deleted_at=is.null"), false);
   assert.equal(isManualCandidateId("MAN-00000000-0000-4000-8000-000000000000"), true);
+});
+
+test("modul penyimpanan manual hanya menyentuh tabel dan fungsi hr2_manual_*", async () => {
+  const source = await readFile(new URL("../lib/storage/manualStore.ts", import.meta.url), "utf8");
+  const paths = [...source.matchAll(/(?:db|all)\(\s*[`"]([a-z0-9_/]+)/g)].map((m) => m[1]);
+  assert.ok(paths.length >= 8);
+  assert.deepEqual(paths.filter((p) => !/^(rpc\/)?hr2_(submit_)?manual_/.test(p)), []);
 });
 
 test("token peserta dan token admin tidak bisa saling dipakai", () => {

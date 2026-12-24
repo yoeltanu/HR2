@@ -1,6 +1,8 @@
-// Server only. Penyimpanan utama undangan & hasil manual: database milik HR2 (supabase/hr2_manual_access.sql).
-// Sengaja TIDAK memakai env RECRUITMENT_*: data manual tidak boleh bercampur dengan data rekrutmen ERP.
+// Server only. Penyimpanan utama undangan & hasil manual: tabel hr2_manual_* di project Supabase Rekrutmen
+// (supabase/hr2_manual_access.sql; keputusan Owner). Koneksinya sama dengan jalur ERP, tetapi modul ini HANYA
+// menyentuh tabel hr2_manual_* dan fungsinya: data manual tidak masuk tabel maupun alur rekrutmen ERP.
 import type { AssessmentRecord } from "@/types/assessment";
+import { resolveSupabaseConfig } from "@/lib/utils/recruitmentEnv";
 
 export interface Invitation {
   id: string;
@@ -37,8 +39,7 @@ export const isManualCandidateId = (value: unknown): value is string =>
   typeof value === "string" && value.startsWith("MAN-") && UUID.test(value.slice(4));
 
 function config() {
-  const url = (process.env.HR2_SUPABASE_URL || "").trim().replace(/\/$/, "");
-  const key = (process.env.HR2_SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const { url, key } = resolveSupabaseConfig();
   return url && key ? { url, key } : null;
 }
 
@@ -46,7 +47,7 @@ export const isManualStoreConfigured = () => config() !== null;
 
 async function db(path: string, init: RequestInit = {}) {
   const cfg = config();
-  if (!cfg) throw new ManualStoreError("Penyimpanan HR2 belum dikonfigurasi.");
+  if (!cfg) throw new ManualStoreError("Database rekrutmen belum dikonfigurasi.");
   const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
     ...init,
     cache: "no-store",
@@ -65,7 +66,7 @@ async function db(path: string, init: RequestInit = {}) {
     try {
       code = JSON.parse(text).code || "";
     } catch {}
-    throw new ManualStoreError(`HR2 database ${res.status}: ${text.slice(0, 200)}`, code);
+    throw new ManualStoreError(`Database manual ${res.status}: ${text.slice(0, 200)}`, code);
   }
   return text ? JSON.parse(text) : null;
 }

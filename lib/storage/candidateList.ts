@@ -1,4 +1,4 @@
-// Server only. Daftar dashboard = baris Google Sheets (ERP & data lama) + hasil manual dari database HR2.
+// Server only. Daftar dashboard = baris Google Sheets (ERP & data lama) + hasil manual dari tabel hr2_manual_results.
 // Baris "MAN-…" di Sheets hanyalah salinan dan tidak pernah dipakai sebagai sumber.
 import type { CandidateSummaryRow } from "@/types/candidate";
 import type { StoredResult } from "@/lib/storage/manualStore";
@@ -19,14 +19,14 @@ export function manualSummaryRow({ candidate_id, created_at, record }: StoredRes
     last_experience: c.lastExperience,
     source: c.source,
     assessment_level: String(c.assessmentLevel),
-    disc_type: record.disc.type,
-    disc_fit_score: record.disc.fitScore,
-    iq_score: record.iq.percentageScore,
-    iq_fit_score: record.iq.fitScore,
-    combined_score: record.combined.score,
-    combined_category: record.combined.category,
-    final_recommendation: record.combined.recommendation,
-    red_flags: record.redFlags.join(" | "),
+    disc_type: record.disc?.type,
+    disc_fit_score: record.disc?.fitScore,
+    iq_score: record.iq?.percentageScore,
+    iq_fit_score: record.iq?.fitScore,
+    combined_score: record.combined?.score,
+    combined_category: record.combined?.category,
+    final_recommendation: record.combined?.recommendation,
+    red_flags: record.redFlags?.join(" | "),
     summary: record.summary
   };
 }

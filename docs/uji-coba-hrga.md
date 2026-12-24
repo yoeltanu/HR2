@@ -1,12 +1,23 @@
 # Panduan uji coba HRGA: Login Manual Psikotes
 
-**Belum bisa dipakai sebelum database HR2 disediakan dan fitur diaktifkan** (lihat "Blocker penyediaan" dan "Aktivasi"
-di `manual-login-v1.1.md`; perlu persetujuan Owner).
+**Uji coba dilakukan di lingkungan uji, bukan di situs Production.** Lingkungan uji **belum tersedia** (lihat "Lingkungan
+uji coba HRGA" di `manual-login-v1.1.md`). Developer akan memberi alamat uji, akun admin uji, dan memastikan bahwa
+datanya dummy.
 
 Fitur ini **hanya untuk kandidat luar yang belum terdaftar di ERP**. Kandidat yang sudah ada di ERP tetap ditugaskan tes dari ERP.
 
-Untuk uji coba, pakai data percobaan milik tim sendiri (nomor dan email staf), bukan kandidat asli. Setelah selesai, hapus
-hasil uji dari Dashboard dengan **Hapus Terpilih**.
+## Data dummy
+| Untuk | Nama | WhatsApp | Email | Hasil yang diharapkan |
+|---|---|---|---|---|
+| Undangan level 1 | UJI Peserta 1 | 08550000001 | uji1@luar.test | berhasil |
+| Undangan level 2 | UJI Peserta 2 | 08550000002 | uji2@luar.test | berhasil |
+| Undangan level 3 | UJI Peserta 3 | 08550000003 | uji3@luar.test | berhasil |
+| Cabut / batas waktu | UJI Peserta 4 | 08550000004 | uji4@luar.test | ditolak setelah dicabut |
+| Sudah terdaftar di ERP | Kandidat Satu | 081300000001 | satu@contoh.test | **ditolak** |
+| Login jalur ERP | Kandidat Empat | 081300000004 | (tidak perlu) | bisa mengerjakan |
+
+Nomor di atas fiktif: **jangan tekan "Kirim via WhatsApp"**, cukup salin pesan. Setelah selesai, hapus hasil uji dari
+Dashboard dengan **Hapus Terpilih**.
 
 ## A. Membuat undangan
 1. Login memakai akun admin **berperan HRGA** (atau superadmin), lalu klik menu **Undangan Manual**. Bila sebelumnya
@@ -65,7 +76,7 @@ Undangan yang hasilnya sudah masuk tidak bisa dicabut.
 | Nomor ini masih punya undangan aktif | Cabut yang lama dulu. |
 | Hanya administrator HRGA yang boleh mengelola undangan | Minta superadmin mengatur peran akun Anda. |
 | Silakan login ulang | Logout, lalu login lagi. |
-| Layanan login manual belum tersedia | Hubungi developer (database HR2 atau Apps Script belum siap). |
+| Layanan login manual belum tersedia | Hubungi developer (tabel manual, database, atau Apps Script belum siap). |
 | Ada pengerjaan lain yang belum selesai di perangkat ini | Pakai perangkat atau jendela privat lain. |
 
 Laporkan setiap hasil yang tidak sesuai: langkahnya, jam, dan foto layar (tanpa menampilkan kode akses).

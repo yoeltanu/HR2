@@ -1,6 +1,16 @@
--- Penyimpanan utama HR2 untuk undangan & hasil login manual psikotes.
--- Jalankan di database milik HR2, BUKAN di database rekrutmen/ERP. Hanya service_role yang boleh mengakses.
+-- Penyimpanan utama undangan & hasil login manual psikotes (keputusan Owner: project Supabase REKRUTMEN).
+-- Aditif: hanya membuat 2 tabel, 1 indeks, dan 1 fungsi bernama hr2_manual_*. Tabel rekrutmen lain tidak diubah
+-- dan tidak ada FK ke sana. Hanya service_role (kunci server yang sudah dipakai HR2) yang boleh mengakses.
 begin;
+
+-- Pagar salah database: hanya project rekrutmen yang punya tabel penugasan tes dan TIDAK punya tabel karyawan.
+do $$
+begin
+  if to_regclass('public.recruitment_test_assignments') is null or to_regclass('public.employees') is not null then
+    raise exception 'Ini bukan database rekrutmen. Jangan jalankan di database ERP2, GPIS, atau payroll.';
+  end if;
+end
+$$;
 
 create table public.hr2_manual_invitations (
   id uuid primary key,
@@ -31,7 +41,8 @@ create table public.hr2_manual_results (
 
 alter table public.hr2_manual_invitations enable row level security;
 alter table public.hr2_manual_results enable row level security;
-revoke all on public.hr2_manual_invitations, public.hr2_manual_results from anon, authenticated;
+-- service_role juga dibatasi: tidak boleh DELETE/TRUNCATE (hapus hanya soft delete).
+revoke all on public.hr2_manual_invitations, public.hr2_manual_results from public, anon, authenticated, service_role;
 grant select, insert, update on public.hr2_manual_invitations, public.hr2_manual_results to service_role;
 
 -- Satu undangan = satu hasil: baris undangan dikunci selama pemeriksaan dan penulisan.
