@@ -1,6 +1,8 @@
 function escapeCsv(value: unknown): string {
   const raw = value === null || value === undefined ? "" : String(value);
-  return `"${raw.replace(/"/g, '""')}"`;
+  // Excel menjalankan sel yang diawali karakter rumus; teks dari luar dipaksa tetap teks.
+  const safe = typeof value === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 export function rowsToCsv(rows: Record<string, unknown>[]): string {

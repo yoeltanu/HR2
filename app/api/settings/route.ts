@@ -1,105 +1,54 @@
-
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest } from "@/lib/utils/adminSession";
-import {
-  fetchSettingsFromGoogleSheets,
-  updateSettingToGoogleSheets,
-  isGoogleSheetsConfigured
-} from "@/lib/storage/googleSheets";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
+import { getSettings, saveSetting } from "@/lib/storage/adminStore";
+import { isDatabaseConfigured } from "@/lib/storage/rest";
 import { DEFAULT_WHATSAPP_TEMPLATE } from "@/lib/utils/whatsapp";
 
 export async function GET(request: NextRequest) {
-  const isAdmin = isAdminRequest(request);
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
-  if (!isAdmin) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized" },
-      { status: 401 }
-    );
-  }
-
-  if (!isGoogleSheetsConfigured()) {
+  if (!isDatabaseConfigured()) {
     return NextResponse.json({
       success: true,
       demo: true,
-      settings: {
-        whatsapp_candidate_message_template: DEFAULT_WHATSAPP_TEMPLATE
-      }
+      settings: { whatsapp_candidate_message_template: DEFAULT_WHATSAPP_TEMPLATE }
     });
   }
 
   try {
-    const data = await fetchSettingsFromGoogleSheets();
-
+    const settings = await getSettings();
     return NextResponse.json({
       success: true,
       demo: false,
       settings: {
-        whatsapp_candidate_message_template:
-          data.settings?.whatsapp_candidate_message_template ||
-          DEFAULT_WHATSAPP_TEMPLATE,
-        ...data.settings
+        ...settings,
+        whatsapp_candidate_message_template: settings.whatsapp_candidate_message_template || DEFAULT_WHATSAPP_TEMPLATE
       }
     });
   } catch (error) {
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          error instanceof Error ? error.message : "Gagal mengambil settings."
-      },
-      { status: 500 }
-    );
+    console.error("[api/settings]", error instanceof Error ? error.message : error);
+    return NextResponse.json({ success: false, message: "Gagal mengambil settings." }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
-  const isAdmin = isAdminRequest(request);
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
 
-  if (!isAdmin) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized" },
-      { status: 401 }
-    );
+  const body = await request.json().catch(() => ({}));
+  const key = String(body.key || "").trim();
+  const value = String(body.value || "");
+  if (!key || key.length > 100) {
+    return NextResponse.json({ success: false, message: "Key wajib diisi." }, { status: 400 });
   }
+  if (!isDatabaseConfigured()) return NextResponse.json({ success: true, demo: true, key, value });
 
   try {
-    const body = await request.json();
-    const key = String(body.key || "");
-    const value = String(body.value || "");
-
-    if (!key) {
-      return NextResponse.json(
-        { success: false, message: "Key wajib diisi." },
-        { status: 400 }
-      );
-    }
-
-    if (!isGoogleSheetsConfigured()) {
-      return NextResponse.json({
-        success: true,
-        demo: true,
-        key,
-        value
-      });
-    }
-
-    await updateSettingToGoogleSheets(key, value);
-
-    return NextResponse.json({
-      success: true,
-      demo: false,
-      key,
-      value
-    });
+    await saveSetting(key, value);
+    return NextResponse.json({ success: true, demo: false, key, value });
   } catch (error) {
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          error instanceof Error ? error.message : "Gagal menyimpan settings."
-      },
-      { status: 500 }
-    );
+    console.error("[api/settings]", error instanceof Error ? error.message : error);
+    return NextResponse.json({ success: false, message: "Gagal menyimpan settings." }, { status: 500 });
   }
 }

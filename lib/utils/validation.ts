@@ -27,7 +27,7 @@ export function validateCandidateInfo(data: CandidateInfo): string[] {
 const DISC_ID_RE = /^DISC-(0[1-9]|1\d|2[0-4])$/;
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
-export function validateAssessmentPayload(payload: AssessmentPayload): string[] {
+export function validateAssessmentPayload(payload: AssessmentPayload, requireAssignment = true): string[] {
   if (!payload || typeof payload !== "object" || !payload.candidate || typeof payload.candidate !== "object") {
     return ["Data kandidat wajib diisi."];
   }
@@ -60,7 +60,7 @@ export function validateAssessmentPayload(payload: AssessmentPayload): string[] 
   }
 
   const assignmentId = payload.candidate.assignmentId;
-  if (!assignmentId || !UUID_RE.test(String(assignmentId))) {
+  if (requireAssignment && (!assignmentId || !UUID_RE.test(String(assignmentId)))) {
     errors.push("Penugasan tes tidak valid.");
   }
 

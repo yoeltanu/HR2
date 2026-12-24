@@ -1,5 +1,5 @@
 // Server-only. Database rekrutmen (sama dengan ERP & form pendaftaran) lewat PostgREST + service-role key.
-// Google Sheets tetap jalan seperti biasa; ini hanya menambah salinan hasil ke tabel ERP.
+// Hasil HR2 jalur ERP disimpan di tabel hasil milik ERP (recruitment_test_results).
 import type { AssessmentPayload, AssessmentRecord } from "@/types/assessment";
 import { normalizePhone, sameName } from "@/lib/utils/phone";
 import { resolveSupabaseConfig } from "@/lib/utils/recruitmentEnv";
@@ -101,6 +101,29 @@ export async function findHr2Candidate(fullName: string, whatsapp: string) {
   return { candidate, assignment, positionTitle: (pos?.[0]?.title as string) || "" };
 }
 
+/**
+ * Apakah orang ini sudah terdaftar sebagai pelamar di ERP (status apa pun)? Hanya membaca.
+ * Gagal tertutup: galat, hasil tidak wajar, atau tabel terbaca kosong (mis. key salah + RLS) dilempar sebagai error.
+ */
+export async function isRegisteredInErp(whatsapp: string, email: string): Promise<boolean> {
+  const list = async (query: string): Promise<Array<{ phone_number?: string; email?: string }>> => {
+    const rows = await rest(`recruitment_candidates?${query}`);
+    if (!Array.isArray(rows) || rows.length >= 1000) throw new Error("Status ERP tidak dapat diverifikasi.");
+    return rows;
+  };
+  if ((await list("select=email&limit=1")).length === 0) throw new Error("Status ERP tidak dapat diverifikasi.");
+
+  // Nomor tersimpan bisa bertanda baca (0812-345 …): cari digit berurutan, lalu pastikan setelah dinormalkan.
+  const national = normalizePhone(whatsapp).slice(2);
+  const byPhone = await list(`select=phone_number&phone_number=like.*${national.split("").join("*")}*&limit=1000`);
+  if (byPhone.some((r) => String(r.phone_number).replace(/\D/g, "").includes(national))) return true;
+
+  const wanted = email.trim().toLowerCase();
+  const pattern = wanted.replace(/[\\%_]/g, "\\$&");
+  const byEmail = await list(`select=email&email=ilike.${encodeURIComponent(`*${pattern}*`)}&limit=1000`);
+  return byEmail.some((r) => String(r.email).trim().toLowerCase() === wanted);
+}
+
 export async function markAssignmentStarted(assignment: Hr2Assignment) {
   if (assignment.status !== "assigned") return;
   await rest(`recruitment_test_assignments?id=eq.${assignment.id}&status=eq.assigned`, {
@@ -121,11 +144,28 @@ export interface StoredHr2Result {
 }
 
 const RESULT_COLS = "id,source_ref,created_at,details";
-const SHEETS_CLAIM_TTL_MS = 2 * 60 * 1000;
 
 async function readResult(assignmentId: string): Promise<StoredHr2Result | null> {
   const [row] = await rest(`recruitment_test_results?select=${RESULT_COLS}&assignment_id=eq.${assignmentId}`);
   return row ?? null;
+}
+
+function candidateProfile(c: AssessmentPayload["candidate"]) {
+  const text = (value: unknown) => String(value ?? "").slice(0, 200);
+  return {
+    fullName: text(c.fullName),
+    whatsapp: text(c.whatsapp),
+    email: text(c.email),
+    positionApplied: text(c.positionApplied),
+    assessmentLevel: c.assessmentLevel,
+    domicile: text(c.domicile),
+    age: text(c.age),
+    education: text(c.education),
+    lastExperience: text(c.lastExperience),
+    source: text(c.source),
+    assignmentId: c.assignmentId,
+    consent: true
+  };
 }
 
 /**
@@ -183,7 +223,7 @@ export async function saveHr2Result(payload: AssessmentPayload, record: Assessme
           details: {
             level: payload.candidate.assessmentLevel,
             record_created_at: record.created_at,
-            sheets_state: "pending", // hanya hasil dari alur ini yang boleh disalin ke Sheets; hasil historis tidak punya penanda
+            candidate: candidateProfile(payload.candidate), // profil isian peserta, dibaca dashboard
             combined: record.combined,
             disc: record.disc,
             iq: record.iq,
@@ -211,55 +251,6 @@ export async function saveHr2Result(payload: AssessmentPayload, record: Assessme
     });
   }
   return { already, result: result as StoredHr2Result };
-}
-
-/**
- * Klaim hak menulis salinan Google Sheets untuk satu hasil (compare-and-set atomik di PostgREST).
- * Hanya satu pemanggil yang menang; klaim yang menggantung > 2 menit boleh diambil alih.
- * Penanda disimpan di details.sheets_state (tanpa migrasi, hanya pada baris hasil milik alur ini).
- */
-export async function claimSheetsCopy(result: StoredHr2Result): Promise<string | null> {
-  const now = new Date();
-  const stale = new Date(now.getTime() - SHEETS_CLAIM_TTL_MS).toISOString();
-  const token = crypto.randomUUID();
-  await rest(
-    `recruitment_test_results?id=eq.${result.id}&or=(details->>sheets_state.eq.pending,and(details->>sheets_state.eq.claimed,details->>sheets_claimed_at.lt.${stale}))`,
-    {
-      method: "PATCH",
-      headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({
-        details: { ...result.details, sheets_state: "claimed", sheets_claimed_at: now.toISOString(), sheets_claim_token: token }
-      })
-    }
-  );
-  // PATCH yang kalah mengubah 0 baris; hanya pemenang yang token-nya tersimpan.
-  const [row] = await rest(`recruitment_test_results?select=details&id=eq.${result.id}`);
-  return row?.details?.sheets_claim_token === token ? token : null;
-}
-
-/**
- * Selesaikan/lepas klaim. HANYA pemilik token klaim yang masih tersimpan yang berhasil (filter di DB):
- * klaim yang sudah diambil alih (kedaluwarsa) tidak bisa ditimpa oleh pemilik lamanya.
- * synced=true → "synced"; synced=false → klaim dilepas agar retry berikutnya mengulang.
- */
-export async function finishSheetsCopy(result: StoredHr2Result, token: string, synced: boolean) {
-  const [row] = await rest(`recruitment_test_results?select=details&id=eq.${result.id}`);
-  if (row?.details?.sheets_claim_token !== token) return; // bukan pemilik klaim lagi
-  const details = { ...row.details };
-  delete details.sheets_claimed_at;
-  delete details.sheets_claim_token;
-  if (synced) {
-    details.sheets_state = "synced";
-    details.sheets_synced_at = new Date().toISOString();
-  } else {
-    details.sheets_state = "pending";
-  }
-  // Kondisi token di UPDATE yang sama menutup celah antara baca dan tulis.
-  await rest(`recruitment_test_results?id=eq.${result.id}&details->>sheets_claim_token=eq.${token}`, {
-    method: "PATCH",
-    headers: { Prefer: "return=minimal" },
-    body: JSON.stringify({ details })
-  });
 }
 
 /** Susun ulang record dari hasil TERSIMPAN (retry tidak membuat rekaman baru; source_ref tetap sama). */

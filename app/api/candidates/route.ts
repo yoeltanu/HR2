@@ -1,49 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminRequest } from "@/lib/utils/adminSession";
-import {
-  fetchCandidatesFromGoogleSheets,
-  isGoogleSheetsConfigured
-} from "@/lib/storage/googleSheets";
+import { requireAdmin } from "@/lib/utils/requireAdmin";
+import { isDatabaseConfigured } from "@/lib/storage/rest";
+import { listCandidateRows } from "@/lib/storage/resultStore";
+
+export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
-  if (!isAdminRequest(request)) {
-    return NextResponse.json(
-      {
-        success: false,
-        source: "next-auth-cookie",
-        message: "Unauthorized"
-      },
-      { status: 401 }
-    );
-  }
-
-  if (!isGoogleSheetsConfigured()) {
-    return NextResponse.json({
-      success: true,
-      source: "demo-mode",
-      demo: true,
-      candidates: []
-    });
+  const auth = await requireAdmin(request);
+  if ("response" in auth) return auth.response;
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({ success: true, source: "demo-mode", demo: true, candidates: [] });
   }
 
   try {
-    const data = await fetchCandidatesFromGoogleSheets();
-
-    return NextResponse.json({
-      ...data,
-      source: "google-sheets"
-    });
+    return NextResponse.json({ success: true, source: "hr2", candidates: await listCandidateRows() });
   } catch (error) {
-    return NextResponse.json(
-      {
-        success: false,
-        source: "google-sheets-error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Gagal mengambil kandidat."
-      },
-      { status: 500 }
-    );
+    console.error("[api/candidates]", error instanceof Error ? error.message : error);
+    return NextResponse.json({ success: false, message: "Data hasil gagal dimuat. Coba lagi." }, { status: 500 });
   }
 }

@@ -88,21 +88,21 @@ export default function AdminUsersPage() {
     const newPassword = prompt("Masukkan password baru:");
     if (!newPassword) return;
 
-    await updateUser({
-      username,
-      password: newPassword
-    });
-
-    show("Password berhasil diubah.");
+    try {
+      await updateUser({ username, password: newPassword });
+      show("Password berhasil diubah.");
+    } catch (error) {
+      show(error instanceof Error ? error.message : "Gagal mengubah password.");
+    }
   }
 
   async function toggleActive(user: AdminUserRow) {
-    await updateUser({
-      username: user.username,
-      active: !user.active
-    });
-
-    show("Status admin berhasil diperbarui.");
+    try {
+      await updateUser({ username: user.username, active: !user.active });
+      show("Status admin berhasil diperbarui.");
+    } catch (error) {
+      show(error instanceof Error ? error.message : "Gagal memperbarui status admin.");
+    }
   }
 
   async function updateUser(payload: {
@@ -139,7 +139,7 @@ export default function AdminUsersPage() {
             Admin Users
           </h1>
           <p className="mt-2 text-slate-600">
-            Kelola admin yang bisa login di Vercel melalui Google Sheets.
+            Kelola admin yang bisa login di Vercel.
           </p>
 
           {message && (
@@ -176,6 +176,7 @@ export default function AdminUsersPage() {
               onChange={(event) => setRole(event.target.value)}
             >
               <option value="admin">Admin</option>
+              <option value="hrga">HRGA</option>
               <option value="superadmin">Superadmin</option>
             </select>
 

@@ -36,11 +36,13 @@ export default function CandidateForm() {
   const [customPosition, setCustomPosition] = useState("");
   const [positions, setPositions] = useState(getActivePositions());
   const [levels, setLevels] = useState(getActiveLevels());
-  // Login nama + WhatsApp (data pelamar dari ERP). Tidak ada form manual: tanpa penugasan ERP kandidat tidak bisa mulai.
+  // Dua jalur: pelamar ERP (nama + WhatsApp) atau undangan HR untuk kandidat di luar ERP (WhatsApp + kode akses).
   const [login, setLogin] = useState({ fullName: "", whatsapp: "" });
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
-  const verified = Boolean(form.assignmentId);
+  const [manual, setManual] = useState(false);
+  const [code, setCode] = useState("");
+  const verified = Boolean(form.assignmentId || form.invitationToken);
 
   const positionLabels = useMemo(
     () => positions.map((position) => position.label),
@@ -57,7 +59,7 @@ export default function CandidateForm() {
       const isKnown = positionLabels.includes(existing.positionApplied);
 
       // Kandidat login ERP memakai nama posisi asli dari database; jangan ditimpa "Lainnya".
-      if (!existing.assignmentId && !isKnown && existing.positionApplied) {
+      if (!existing.assignmentId && !existing.invitationId && !isKnown && existing.positionApplied) {
         setCustomPosition(existing.positionApplied);
         setForm({
           ...existing,
@@ -121,8 +123,46 @@ export default function CandidateForm() {
         ...current,
         ...data.candidate,
         assessmentLevel: data.level,
-        assignmentId: data.assignmentId
+        assignmentId: data.assignmentId,
+        invitationId: undefined,
+        invitationToken: undefined,
+        invitationDeadline: undefined
       }));
+    } catch {
+      setLoginError("Tidak bisa terhubung ke server. Coba lagi.");
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function signInWithCode(event: React.FormEvent) {
+    event.preventDefault();
+    setLoginError("");
+    setLoginBusy(true);
+    try {
+      const res = await fetch("/api/manual/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ whatsapp: login.whatsapp, code })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) return setLoginError(data.message || "Login gagal.");
+      // Draft lama di perangkat ini milik orang/level lain: jangan ditimpa.
+      const draft = getCandidateDraft();
+      if (draft && draft.invitationId !== data.candidate.invitationId) {
+        const decision = decideLegacyDraft(draft, {
+          fullName: data.candidate.fullName,
+          whatsapp: data.candidate.whatsapp,
+          level: data.candidate.assessmentLevel,
+          assignmentId: data.candidate.invitationId
+        });
+        if (decision.action !== "migrate") {
+          return setLoginError("Ada pengerjaan lain yang belum selesai di perangkat ini. Gunakan perangkat lain atau hubungi HR.");
+        }
+        const started = getJson<{ at?: string; owner?: string } | null>(storageKeys.IQ_STARTED_KEY, null);
+        if (started) saveJson(storageKeys.IQ_STARTED_KEY, { ...started, owner: decision.owner });
+      }
+      setForm((current) => ({ ...current, ...data.candidate, assignmentId: undefined }));
     } catch {
       setLoginError("Tidak bisa terhubung ke server. Coba lagi.");
     } finally {
@@ -152,11 +192,13 @@ export default function CandidateForm() {
 
   if (!verified) {
     return (
-      <form onSubmit={signIn} className="mx-auto max-w-md rounded-3xl bg-white p-6 shadow-premium md:p-8">
+      <form onSubmit={manual ? signInWithCode : signIn} className="mx-auto max-w-md rounded-3xl bg-white p-6 shadow-premium md:p-8">
         <p className="text-sm font-semibold text-cyan-700">Login Kandidat</p>
         <h1 className="mt-2 text-2xl font-black text-slate-950">Masuk untuk mulai assessment</h1>
         <p className="mt-2 text-sm leading-6 text-slate-500">
-          Masukkan nama dan nomor telepon yang Anda gunakan saat mendaftar.
+          {manual
+            ? "Masukkan nomor telepon dan kode akses dari undangan HR."
+            : "Masukkan nama dan nomor telepon yang Anda gunakan saat mendaftar."}
         </p>
 
         {loginError && (
@@ -164,18 +206,21 @@ export default function CandidateForm() {
         )}
 
         <div className="mt-5 space-y-4">
-          <Field
-            label="Nama*"
-            value={login.fullName}
-            onChange={(value) => setLogin((l) => ({ ...l, fullName: value }))}
-            placeholder="Nama"
-          />
+          {!manual && (
+            <Field
+              label="Nama*"
+              value={login.fullName}
+              onChange={(value) => setLogin((l) => ({ ...l, fullName: value }))}
+              placeholder="Nama"
+            />
+          )}
           <Field
             label="No. telepon*"
             value={login.whatsapp}
             onChange={(value) => setLogin((l) => ({ ...l, whatsapp: value }))}
             placeholder="No. telepon"
           />
+          {manual && <Field label="Kode akses*" value={code} onChange={setCode} placeholder="Kode akses" />}
         </div>
 
         <button
@@ -183,6 +228,17 @@ export default function CandidateForm() {
           className="mt-6 w-full rounded-2xl bg-cyan-500 px-6 py-4 font-bold text-navy-950 hover:bg-cyan-400 disabled:opacity-60"
         >
           {loginBusy ? "Memeriksa…" : "Masuk"}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setManual((value) => !value);
+            setLoginError("");
+          }}
+          className="mt-3 w-full text-sm font-semibold text-cyan-700 hover:underline"
+        >
+          {manual ? "Sudah mendaftar lewat lowongan? Klik di sini" : "Punya kode akses dari HR? Klik di sini"}
         </button>
       </form>
     );
@@ -217,6 +273,12 @@ export default function CandidateForm() {
           Reset Draft
         </button>
       </div>
+
+      {form.invitationDeadline && (
+        <div className="mb-6 rounded-2xl bg-cyan-50 p-4 text-sm text-cyan-900">
+          Tes harus dikirim sebelum <strong>{new Date(form.invitationDeadline).toLocaleString("id-ID")}</strong>.
+        </div>
+      )}
 
       {errors.length > 0 && (
         <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">

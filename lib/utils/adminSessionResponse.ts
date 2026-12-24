@@ -11,7 +11,7 @@ export function createAdminSessionResponse(data: unknown) {
   const response = NextResponse.json(data);
   const secure = process.env.NODE_ENV === "production";
 
-  response.cookies.set(ADMIN_COOKIE_NAME, createAdminToken(), {
+  response.cookies.set(ADMIN_COOKIE_NAME, createAdminToken(Date.now(), String((data as { user?: { username?: unknown } }).user?.username ?? "")), {
     httpOnly: true,
     sameSite: "lax",
     path: "/",

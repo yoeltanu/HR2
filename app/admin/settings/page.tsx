@@ -64,7 +64,7 @@ export default function SettingsPage() {
     });
 
     try {
-      await fetch("/api/settings", {
+      const res = await fetch("/api/settings", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -74,7 +74,11 @@ export default function SettingsPage() {
           value: whatsappTemplate
         })
       });
-    } catch {}
+      const data = await res.json();
+      if (!res.ok || !data.success) return showSaved(data.message || "Template gagal disimpan.");
+    } catch {
+      return showSaved("Tidak bisa terhubung ke server. Template belum tersimpan.");
+    }
 
     showSaved("Template WhatsApp berhasil disimpan.");
   }

@@ -19,9 +19,9 @@ import type { CandidateInfo } from "@/types/candidate";
 import type { IQAnswer } from "@/types/iq";
 import type { AssessmentPayload } from "@/types/assessment";
 
-/** Identitas satu pengerjaan: penugasan (atau nomor WA) + nama + level. */
+/** Identitas satu pengerjaan: penugasan/undangan (atau nomor WA) + nama + level. */
 const attemptOwner = (c: CandidateInfo) =>
-  [c.assignmentId || c.whatsapp, c.fullName, c.assessmentLevel].join("|");
+  [c.assignmentId || c.invitationId || c.whatsapp, c.fullName, c.assessmentLevel].join("|");
 
 export default function IQPage() {
   const router = useRouter();
@@ -133,7 +133,7 @@ export default function IQPage() {
       };
 
       try {
-        const response = await fetch("/api/submit", {
+        const response = await fetch(candidate.invitationId ? "/api/manual/submit" : "/api/submit", {
           method: "POST",
           headers: {
             "Content-Type": "application/json"

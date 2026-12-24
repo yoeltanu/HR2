@@ -11,11 +11,7 @@ export type SubmitDeps = {
   getContext: (assignmentId: string) => Promise<{ level: number; positionTitle?: string | null }>;
   saveToErp: (payload: AssessmentPayload, record: AssessmentRecord) => Promise<{ already: boolean; result: StoredResult }>;
   recordFromStored: (result: StoredResult, candidate: AssessmentPayload["candidate"]) => AssessmentRecord;
-  claimSheets: (result: StoredResult) => Promise<string | null>;
-  finishSheets: (result: StoredResult, token: string, synced: boolean) => Promise<void>;
   buildRecord: (payload: AssessmentPayload) => AssessmentRecord;
-  isSheetsConfigured: () => boolean;
-  saveToSheets: (record: AssessmentRecord) => Promise<unknown>;
   isPermanent: (error: unknown) => boolean;
 };
 
@@ -23,8 +19,7 @@ export type SubmitOutcome = { status: number; body: Record<string, unknown> };
 
 /**
  * Alur submit: ERP adalah sumber kebenaran. Tanpa penugasan ERP yang valid tidak ada hasil yang diterima.
- * Urutan: validasi penugasan -> simpan ke ERP (idempoten) -> salin ke Google Sheets (hanya sekali,
- * dilewati bila penugasan sudah pernah tersubmit sehingga percobaan ulang tidak menggandakan baris).
+ * Urutan: validasi penugasan -> simpan ke ERP (idempoten; satu penugasan = satu hasil).
  */
 export async function processSubmit(payload: AssessmentPayload, deps: SubmitDeps): Promise<SubmitOutcome> {
   const assignmentId = payload.candidate.assignmentId;
@@ -63,35 +58,7 @@ export async function processSubmit(payload: AssessmentPayload, deps: SubmitDeps
     return { status: 503, body: { success: false, message: RETRY_MESSAGE } };
   }
 
-  // Semua langkah berikutnya memakai hasil yang TERSIMPAN (bukan rekaman baru), jadi retry identik.
+  // Jawaban memakai hasil yang TERSIMPAN (bukan rekaman baru), jadi retry identik.
   const record = deps.recordFromStored(result, payload.candidate);
-
-  // Hasil sudah aman di ERP. Salinan Sheets: hanya pemenang klaim yang menulis; kegagalan tidak membatalkan hasil
-  // dan akan dicoba lagi pada submit ulang (rekonsiliasi) tanpa menggandakan baris.
-  let googleSheets: "saved" | "already_synced_or_in_progress" | "not_configured" | "failed" = "not_configured";
-  if (deps.isSheetsConfigured()) {
-    try {
-      const token = await deps.claimSheets(result);
-      if (token) {
-        try {
-          await deps.saveToSheets(record);
-        } catch (error) {
-          googleSheets = "failed";
-          console.error("[submit] sheets (hasil sudah tersimpan di ERP)", error instanceof Error ? error.message : error);
-          await deps.finishSheets(result, token, false);
-        }
-        if (googleSheets !== "failed") {
-          googleSheets = "saved";
-          await deps.finishSheets(result, token, true);
-        }
-      } else {
-        googleSheets = "already_synced_or_in_progress";
-      }
-    } catch (error) {
-      if (googleSheets !== "saved") googleSheets = "failed";
-      console.error("[submit] sheets bookkeeping", error instanceof Error ? error.message : error);
-    }
-  }
-
-  return { status: 200, body: { success: true, erp: { saved: true, already }, googleSheets, record } };
+  return { status: 200, body: { success: true, erp: { saved: true, already }, record } };
 }

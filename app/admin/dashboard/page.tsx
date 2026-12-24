@@ -27,6 +27,7 @@ export default function DashboardPage() {
   const [search, setSearch] = useState("");
   const [position, setPosition] = useState("");
   const [disc, setDisc] = useState("");
+  const [origin, setOrigin] = useState("");
   const [recommendation, setRecommendation] = useState("");
   const [demo, setDemo] = useState(false);
   const [error, setError] = useState("");
@@ -83,15 +84,13 @@ export default function DashboardPage() {
         } else {
           setDemo(false);
           setRows(data.candidates || []);
+          setError(data.warning || "");
         }
       } catch (err) {
-        setDemo(true);
-        setError(
-          err instanceof Error
-            ? err.message + " Data demo localStorage ditampilkan."
-            : "Fallback demo mode."
-        );
-        loadDemoRowsWithSamples();
+        // Gagal memuat: jangan menampilkan data contoh seolah-olah data asli.
+        setDemo(false);
+        setRows([]);
+        setError(err instanceof Error ? err.message : "Gagal memuat kandidat.");
       } finally {
         setLoading(false);
       }
@@ -118,9 +117,11 @@ export default function DashboardPage() {
       const matchRecommendation =
         !recommendation || String(row.final_recommendation || "") === recommendation;
 
-      return matchSearch && matchPosition && matchDisc && matchRecommendation;
+      const matchOrigin = !origin || row.result_source === origin;
+
+      return matchSearch && matchPosition && matchDisc && matchRecommendation && matchOrigin;
     });
-  }, [normalized, search, position, disc, recommendation]);
+  }, [normalized, search, position, disc, recommendation, origin]);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -301,7 +302,7 @@ export default function DashboardPage() {
         />
       </div>
 
-      <div className="mb-6 grid gap-3 rounded-3xl bg-white p-4 shadow-sm md:grid-cols-5">
+      <div className="mb-6 grid gap-3 rounded-3xl bg-white p-4 shadow-sm md:grid-cols-3 xl:grid-cols-6">
         <input
           className="rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-cyan-500"
           placeholder="Search nama / WA"
@@ -315,6 +316,21 @@ export default function DashboardPage() {
           value={position}
           onChange={(event) => setPosition(event.target.value)}
         />
+
+        <select
+          aria-label="Filter sumber hasil"
+          className="rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-cyan-500"
+          value={origin}
+          onChange={(event) => {
+            setOrigin(event.target.value);
+            setSelectedIds([]); // jangan menghapus baris yang sedang tersembunyi
+          }}
+        >
+          <option value="">Semua sumber</option>
+          <option value="erp">ERP</option>
+          <option value="manual">Manual</option>
+          <option value="lama">Data lama</option>
+        </select>
 
         <select
           className="rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-cyan-500"
@@ -344,6 +360,7 @@ export default function DashboardPage() {
         <button
           onClick={() => {
             setSearch("");
+            setOrigin("");
             setPosition("");
             setDisc("");
             setRecommendation("");
