@@ -21,7 +21,7 @@ const row = (candidate_id, full_name, extra = {}) => ({
 });
 
 export const candidates = [
-  row("CAND-LAMA", "Data Lama", { domicile: "=1+1", summary: 'Koma, "kutip"\ndan baris baru ✓' }),
+  row("CAND-LAMA", "Data Lama", { combined_score: "84,62", domicile: "=1+1", summary: 'Koma, "kutip"\ndan baris baru ✓' }),
   row("CAND-RUSAK", "JSON Rusak", { full_record_json: '{"candidate":' }),
   row("CAND-KOSONG", "JSON Kosong", { full_record_json: "" }),
   row("CAND-HAPUS", "Sudah Dihapus", { is_deleted: "TRUE", deleted_at: "2025-04-01T00:00:00.000Z", deleted_by: "admin" })
@@ -29,7 +29,7 @@ export const candidates = [
 export const users = [
   { username: "hrga1", password: "rahasia-hrga-uji", role: "hrga", active: "TRUE" },
   { username: "Staf", password: "rahasia-staf-uji", role: "admin", active: "TRUE" },
-  { username: "bos", password: "rahasia-bos-uji", role: "superadmin", active: "TRUE" },
+  { username: "bos", password: "rahasia-bos-uji", role: "superadmin", active: "" },
   { username: "mantan", password: "rahasia-mantan-uji", role: "hrga", active: "FALSE" },
   { username: "admin", password: "admin123", role: "superadmin", active: "TRUE" }
 ];
@@ -55,9 +55,9 @@ export function runImport(times = 1) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const result = runImport(2);
   console.log(result.report);
-  if (result.checks.length !== 7 || result.checks.some((c) => c !== "t")) {
+  if (result.checks.length !== 9 || result.checks.some((c) => c !== "t")) {
     console.error("GAGAL verify.sql:", result.checks.join("|"));
     process.exit(1);
   }
-  console.log(`OK: impor ${result.batches.length} berkas dijalankan dua kali; verify.sql 7/7 true`);
+  console.log(`OK: impor ${result.batches.length} berkas dijalankan dua kali; verify.sql 9/9 true`);
 }

@@ -61,8 +61,10 @@ test("hasil ERP yang juga ada di data lama tampil sekali, dengan profil historis
   const insert = (source_ref, assignment_id, details) => api("recruitment_test_results", {
     method: "POST", body: JSON.stringify({ assignment_id, candidate_id: person.id, test_type: "hr2", source_ref, details })
   });
+  assert.equal((await results.listCandidateRows()).find((r) => r.candidate_id === "CAND-LAMA").combined_score, "84.62", "koma desimal dinormalkan");
   await insert("CAND-LAMA", a.id, { level: 1, combined: { score: 99 } });
   let rows = await results.listCandidateRows();
+  assert.equal(rows.find((r) => r.candidate_id === "CAND-RUSAK").combined_score, "50");
   const mine = rows.filter((r) => r.candidate_id === "CAND-LAMA");
   assert.equal(mine.length, 1);
   assert.equal(mine[0].result_source, "erp");

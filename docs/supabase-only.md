@@ -59,11 +59,15 @@ python3 scripts/hr2_export_to_sql.py --in <folder-csv> --out <folder-baru>
 Bila konektor membatasi ukuran perintah, tambahkan `--max-kb 40` (atau lebih kecil). Cocokkan ringkasan dengan audit:
 354 baris, 99 terhapus, 350 JSON terbaca, 4 tidak.
 
-**5. Jalankan** berkas sesuai urutan nama: `01_accounts.sql`, `02_settings.sql`, semua `03_results_*.sql`. Setiap berkas
-berisi satu `select`; kirim apa adanya (jangan diketik ulang atau diringkas). Aman diulang.
+**5. Jalankan** berkas sesuai urutan nama: `01_accounts.sql`, `02_settings.sql`, semua `03_results_*.sql`. Aman diulang.
+Total data diperkirakan beberapa MB, jadi **jangan disalin lewat argumen konektor yang diketik ulang model**. Kirim
+berkasnya utuh, salah satu cara:
+- `psql "<connection string Rekrutmen>" -v ON_ERROR_STOP=1 -f <berkas>` (connection string tidak ditulis di chat); atau
+- unggah/tempel isi berkas apa adanya di SQL Editor Supabase (`--max-kb` mengatur ukuran per berkas).
+Bila ChatGPT tidak punya cara mengirim berkas utuh, berhenti dan laporkan sebagai blocker.
 
-**6. Rekonsiliasi.** Jalankan `verify.sql`. Query pertama: **tujuh kolom harus `true`**. `ok_isi_identik` membandingkan
-checksum seluruh kolom semua baris, sehingga SQL yang berubah saat disalin akan terdeteksi (ulangi berkas terkait).
+**6. Rekonsiliasi.** Jalankan `verify.sql`. Query pertama: **sembilan kolom harus `true`**. Kolom `*_identik` membandingkan isi hasil,
+akun, dan pengaturan dengan sumber, sehingga SQL yang berubah saat dikirim terdeteksi (ulangi berkas terkait).
 Query kedua: catat angkanya; `erp_juga_di_data_lama` diharapkan 14.
 
 **7. Delta saat cutover.** Segera setelah deploy Production aktif, ulangi langkah 3–6 dengan ekspor **baru**. Ini menangkap
@@ -80,7 +84,7 @@ Urutan; jangan merge sebelum 1–5 terpenuhi.
 6. Merge PR → Vercel membangun Production otomatis.
 7. Langkah migrasi 7 (delta).
 8. Smoke test dengan data bertanda `UJI` (tanpa simulasi gangguan): login admin, dashboard menampilkan data lama, undangan
-   manual → login kode → kirim → tampil di dashboard → kode ditolak setelah dipakai; satu kandidat ERP dummy login dan
+   (juga login akun HRGA) manual → login kode → kirim → tampil di dashboard → kode ditolak setelah dipakai; satu kandidat ERP dummy login dan
    kirim; hapus hasil uji dari Dashboard.
 9. Semua admin login ulang. `GOOGLE_SCRIPT_URL`/`SECRET` di Vercel tidak lagi dibaca; dibiarkan selama stabilisasi.
 
@@ -90,4 +94,6 @@ Urutan; jangan merge sebelum 1–5 terpenuhi.
 - **Yang tidak ikut kembali:** hasil, perubahan akun/pengaturan, dan penghapusan yang dibuat di versi baru tidak ada di
   Sheets. Hasil ERP dan manual tetap utuh di database dan muncul lagi setelah versi baru dipasang kembali.
   Sebelum rollback, cabut atau tunggu undangan manual yang sedang dikerjakan.
+- **Kembali ke versi baru** setelah rollback: versi lama menulis lagi ke sheet, jadi ulangi migrasi langkah 7. Setelah
+  Instant Rollback, pastikan deployment baru di-**Promote** (rollback menahan penugasan domain otomatis).
 - **Database:** tabel `hr2_*` dibiarkan. `supabase/hr2_schema_rollback.sql` hanya untuk pemasangan yang belum dipakai.

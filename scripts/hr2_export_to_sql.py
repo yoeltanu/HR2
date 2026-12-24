@@ -8,7 +8,7 @@ Output: 01_accounts.sql, 02_settings.sql, 03_results_NNN.sql, verify.sql
 Password tidak pernah dicetak atau ditulis; yang ditulis hanya hash scrypt.
 Hanya pustaka standar Python 3.
 """
-import argparse, base64, csv, hashlib, json, os, secrets, sys
+import argparse, base64, csv, hashlib, json, os, re, secrets, sys
 
 COLUMNS = ["candidate_id", "created_at", "full_name", "whatsapp", "email", "position_applied", "domicile", "age",
            "education", "last_experience", "source", "assessment_level", "disc_type", "disc_fit_score", "iq_score",
@@ -16,6 +16,7 @@ COLUMNS = ["candidate_id", "created_at", "full_name", "whatsapp", "email", "posi
            "is_deleted", "deleted_at", "deleted_by", "full_record_json"]
 ROLES = ("admin", "hrga", "superadmin")
 BLOCKED = ("admin123", "admin", "password")
+SCORES = ("disc_fit_score", "iq_score", "iq_fit_score", "combined_score")
 TAG = "$hr2data$"
 
 
@@ -67,6 +68,9 @@ def main():
     rows, seen, skipped, duplicates = [], {}, 0, 0
     for raw in candidates:
         row = {c: (raw.get(c) or "") for c in COLUMNS}
+        for column in SCORES:  # CSV mengikuti locale sheet: "84,62" -> "84.62"
+            if re.fullmatch(r"-?\d+,\d+", row[column]):
+                row[column] = row[column].replace(",", ".")
         cid = row["candidate_id"]
         if not cid or cid.startswith("MAN-"):
             skipped += 1
@@ -106,7 +110,7 @@ def main():
             rejected.append(name or "(tanpa username)")
             continue
         accounts[name] = {"username": name, "password_hash": scrypt_hash(password), "role": role,
-                          "active": (raw.get("active") or "").strip().upper() == "TRUE"}
+                          "active": (raw.get("active") or "").strip().upper() != "FALSE"}  # aturan aplikasi lama
     if accounts:
         write(args.out, "01_accounts.sql", "select public.hr2_import_admin_users(%s);\n" % literal(list(accounts.values())))
 
@@ -122,7 +126,10 @@ def main():
     supers = sum(1 for a in accounts.values() if a["active"] and a["role"] == "superadmin")
     hrga = sum(1 for a in accounts.values() if a["active"] and a["role"] == "hrga")
 
+    odd_dates = sum(1 for r in rows if not re.match(r"\d{4}-\d{2}-\d{2}T", r["created_at"]))
     ids = literal(sorted(digests))
+    wanted_accounts = literal(list(accounts.values()))
+    wanted_settings = literal(list({s["key"]: s for s in settings if s["key"]}.values()))
     write(args.out, "verify.sql", """-- Semua kolom "ok" harus true.
 with ids as (select value as id from jsonb_array_elements_text(%s)),
 legacy as (select l.* from public.hr2_legacy_results l join ids on ids.id = l.candidate_id)
@@ -133,7 +140,13 @@ select
   (select count(*) from public.hr2_hidden_results h join ids on ids.id = h.candidate_id) >= %d as ok_status_terhapus,
   (select count(*) from public.hr2_admin_users where active and role = 'superadmin') >= 1 as ok_superadmin,
   (select count(*) from public.hr2_admin_users where active and role = 'hrga') >= 1 as ok_hrga,
-  (select count(*) from public.hr2_settings) >= %d as ok_pengaturan;
+  (select count(*) from public.hr2_settings) >= %d as ok_pengaturan,
+  -- Baris yang sudah diubah lewat aplikasi (imported = false) boleh berbeda dari sumber.
+  (select count(*) from jsonb_array_elements(%s) w left join public.hr2_admin_users u on u.username = w ->> 'username'
+    where u.username is null or (u.imported and (u.password_hash, u.role, u.active)
+      is distinct from (w ->> 'password_hash', w ->> 'role', (w ->> 'active')::boolean))) = 0 as ok_akun_identik,
+  (select count(*) from jsonb_array_elements(%s) w left join public.hr2_settings s on s.key = w ->> 'key'
+    where s.key is null or (s.imported and s.value is distinct from w ->> 'value')) = 0 as ok_pengaturan_identik;
 
 -- Informasi rekonsiliasi (bukan lulus/gagal).
 select
@@ -147,12 +160,14 @@ select
      union select candidate_id from public.hr2_legacy_results
    ) u where u.id not in (select candidate_id from public.hr2_hidden_results))
   + (select count(*) from public.hr2_manual_results where deleted_at is null) as tampil_di_dashboard;
-""" % (ids, len(rows), checksum, readable, deleted, len({s["key"] for s in settings if s["key"]})))
+""" % (ids, len(rows), checksum, readable, deleted, len({s["key"] for s in settings if s["key"]}), wanted_accounts, wanted_settings))
 
     print("Hasil psikotes : %d baris (%d ditandai terhapus, %d JSON terbaca, %d tidak)" % (len(rows), deleted, readable, len(rows) - readable))
     print("Dilewati       : %d tanpa ID / MAN-, %d ID ganda (baris terakhir dipakai)" % (skipped, duplicates))
     print("Pengaturan     : %d" % len(settings))
     print("Akun           : %d diimpor (superadmin aktif %d, HRGA aktif %d)" % (len(accounts), supers, hrga))
+    if odd_dates:
+        print("PERINGATAN: %d baris created_at bukan format ISO (periksa format kolom di sheet)" % odd_dates)
     if rejected:
         print("Akun DITOLAK (password kosong/bawaan atau role tidak sah): " + ", ".join(rejected))
     print("Berkas SQL     : %d batch hasil di %s" % (number, args.out))
